@@ -24,6 +24,9 @@
 | 🏷️ **Подписи и фильтры** | уровень сигнала, SSID, канал, скорость Wi-Fi и кабеля, офлайн-устройства, пустые порты |
 | 🖼️ **Узнаваемые устройства** | картинка подбирается по имени; устройство можно переименовать, сменить картинку или положить своё фото |
 | 🔐 **VPN и контейнеры** | пиры Tailscale и WireGuard, контейнеры Docker |
+| 🔎 **Поиск и сохранение** | поиск устройства по имени, IP или MAC; карту можно сохранить в PNG или SVG |
+| ⚠️ **Проблемы видно сразу** | слабый Wi-Fi (хуже −70 дБм), гигабитное устройство на 100 Мбит/с и ниже, резервный WAN без кабеля |
+| 🆕 **Новые устройства** | помечены, пока вы не подтвердите, что они ваши |
 | 🪶 **Лёгкий** | без демона: работает, только пока открыта страница; статический бинарник 0,7 МБ, одна картинка примерно за 40 мс на GL-MT6000 |
 | 🌓 **Светлая и тёмная тема** | следует теме LuCI |
 
@@ -39,7 +42,7 @@
 
 ## ✅ Требования
 
-- OpenWrt **25.12 или новее** (пакеты `apk`) с LuCI.
+- OpenWrt **24.10** (`opkg`) или **25.12 и новее** (`apk`) с LuCI.
 - Роутер на **ARM64 (aarch64)**.
 - Проверено на GL.iNet GL-MT6000 (Flint 2). Отзывы с других роутеров приветствуются.
 
@@ -59,6 +62,8 @@ wget -qO /tmp/get.sh https://raw.githubusercontent.com/d1-m4ss/topologifi/main/g
 <details>
 <summary><b>То же вручную</b></summary>
 
+OpenWrt 25.12 и новее:
+
 ```sh
 wget -O /etc/apk/keys/topologifi.pem https://d1-m4ss.github.io/topologifi/topologifi.pem
 ```
@@ -71,27 +76,59 @@ wget -O /etc/apk/keys/topologifi.pem https://d1-m4ss.github.io/topologifi/topolo
 apk update && apk add luci-app-topologifi
 ```
 
+OpenWrt 24.10:
+
+```sh
+wget -O /tmp/topologifi.pub https://d1-m4ss.github.io/topologifi/topologifi-opkg.pub && cp /tmp/topologifi.pub /etc/opkg/keys/$(usign -F -p /tmp/topologifi.pub)
+```
+
+```sh
+. /etc/openwrt_release; echo "src/gz topologifi https://d1-m4ss.github.io/topologifi/opkg/$DISTRIB_ARCH" >> /etc/opkg/customfeeds.conf
+```
+
+```sh
+opkg update && opkg install luci-app-topologifi
+```
+
 </details>
 
 ### Обновление
 
+OpenWrt 25.12 и новее:
+
 ```sh
 apk update && apk upgrade luci-app-topologifi
+```
+
+OpenWrt 24.10:
+
+```sh
+opkg update && opkg upgrade luci-app-topologifi
 ```
 
 Или **System → Software** в LuCI. Имена и картинки устройств сохраняются.
 
 ### Удаление
 
+OpenWrt 25.12 и новее:
+
 ```sh
 apk del luci-app-topologifi
 ```
 
+OpenWrt 24.10:
+
+```sh
+opkg remove luci-app-topologifi
+```
+
 Заданные вами имена устройств остаются в `/etc/config/topologifi`. Чтобы убрать и репозиторий, удалите
-`/etc/apk/keys/topologifi.pem` и строку с `topologifi` в `/etc/apk/repositories.d/customfeeds.list`.
+`/etc/apk/keys/topologifi.pem` и строку с `topologifi` в `/etc/apk/repositories.d/customfeeds.list`
+(24.10: строку с `topologifi` в `/etc/opkg/customfeeds.conf`).
 
 **После обновления прошивки** пакета не будет, как и любого поставленного вами: выполните
-`apk update && apk add luci-app-topologifi` ещё раз. Репозиторий, ключ, имена устройств и ваши картинки сохраняются.
+`apk update && apk add luci-app-topologifi` (24.10: `opkg update && opkg install luci-app-topologifi`) ещё раз.
+Репозиторий, ключ, имена устройств и ваши картинки сохраняются.
 Attended Sysupgrade (`owut`) собирает образы только из официальных пакетов, поэтому этот пакет уберите из запроса.
 
 ## 🖱️ Как пользоваться
@@ -99,8 +136,14 @@ Attended Sysupgrade (`owut`) собирает образы только из о�
 - **Перетаскивайте** карту мышью, **колесо или щипок** меняют масштаб, синяя точка **сворачивает** ветку.
 - Клик по устройству показывает подробности; там же его можно **переименовать** или сменить картинку.
 - Включите **Show internet traffic**, чтобы видеть, кто сейчас в интернете.
+- **Find** принимает имя, IP или MAC; Enter переходит к следующему совпадению.
+- **Download** сохраняет всю карту в PNG или SVG.
+- Значок **new** помечает устройство без статической аренды, которое вы не переименовали и не подтвердили. Нажмите
+  **This is mine** в его подробностях или **All mine**, чтобы принять всё разом.
 
 ### Дополнительно
+
+На OpenWrt 24.10 вместо `apk add` — `opkg install`.
 
 | Что даёт | Что нужно |
 |---|---|
@@ -125,6 +168,9 @@ Attended Sysupgrade (`owut`) собирает образы только из о�
 | Switch, N devices | несколько MAC-адресов за одним портом: коммутатор, точка доступа или гипервизор |
 | Unknown port | устройство отвечает, но мост уже не помнит его порт |
 | Offline | известно из статических аренд или DHCP, сейчас не видно |
+| weak signal | сигнал Wi-Fi хуже −70 дБм |
+| device can do 1 GbE | устройство умеет больше полученных 100 или 10 Мбит/с: проверьте кабель |
+| WAN, standby / not connected | настроенный резервный аплинк с линком или без |
 | порт без устройств | линк есть, но давно ничего не отправлялось (спящий компьютер) |
 | +N после адреса | у устройства ещё N адресов IPv4 (наведите курсор) |
 
@@ -135,9 +181,10 @@ Attended Sysupgrade (`owut`) собирает образы только из о�
 - Наружу ничего не уходит, кроме одного случая, который нужно включить самому: **Provider name** спрашивает по
   DNS у Cloudflare и Team Cymru, какой сети принадлежит ваш внешний адрес — обычно раз в сутки (и повторно после
   перезагрузки или неудачной попытки).
+- В сохранённой картинке карты нет MAC-адресов, но есть имена и IP-адреса.
 - Странице нужен вход в LuCI. Имена устройств из сети считаются недоверенным текстом.
 - Читает netlink, sysfs, `/tmp/dhcp.leases` и `/etc/config`. На флеш пишет только `/etc/config/topologifi`
-  (когда вы переименовываете устройство) и `/etc/topologifi.provider` (когда меняется имя провайдера).
+  (когда вы переименовываете или подтверждаете устройство) и `/etc/topologifi.provider` (когда меняется имя провайдера).
 
 ## 🔧 Как устроено
 
@@ -150,18 +197,20 @@ Attended Sysupgrade (`owut`) собирает образы только из о�
 Нужен только Docker на arm64-машине.
 
 ```sh
-sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk
+sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk и .ipk
 sh tools/vm-test.sh      # сквозной тест в контейнере OpenWrt
 sh tools/vm-faults.sh    # загружающийся контейнер: кабель, перезапуск сети, перезагрузка
-sh tools/vm-feed.sh      # репозиторий пакетов: установка, обновление, удаление, чужая подпись
+sh tools/vm-feed.sh      # репозиторий apk: установка, обновление, удаление, чужая подпись
+sh tools/vm-opkg.sh      # то же для репозитория opkg на OpenWrt 24.10
 ```
 
 Юнит-тесты: `cargo test`. Скриншоты сделаны на выдуманной сети из `examples/demo.rs`.
 
 **Релиз.** Поменяйте версию в `Cargo.toml`, закоммитьте, отправьте тег `v<версия>`. CI прогонит тесты, соберёт,
-создаст релиз на GitHub и опубликует подписанный репозиторий в GitHub Pages. Один раз нужно: секрет `APK_SIGN_KEY`
+создаст релиз на GitHub и опубликует подписанные репозитории в GitHub Pages. Один раз нужно: секрет `APK_SIGN_KEY`
 (закрытый ключ ECDSA P-256, `openssl ecparam -name prime256v1 -genkey -noout`; сохраните копию, роутеры доверяют
-его открытой половине), Pages с источником «GitHub Actions» и разрешённый деплой с тегов `v*` в окружение
+его открытой половине); для репозитория opkg — секрет `USIGN_KEY` (`usign -G`) и его открытая половина в
+`keys/topologifi-opkg.pub`; Pages с источником «GitHub Actions» и разрешённый деплой с тегов `v*` в окружение
 `github-pages`.
 
 ## 💡 Вдохновение
@@ -171,4 +220,5 @@ sh tools/vm-feed.sh      # репозиторий пакетов: установ
 
 ## 📄 Лицензия
 
-[Apache-2.0](LICENSE). © 2026 d1-m4ss.
+[Apache-2.0](LICENSE). © 2026 d1-m4ss. Значки кнопок: [Tabler Icons](https://tabler.io/icons), MIT (см.
+[NOTICE](NOTICE)).

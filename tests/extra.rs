@@ -32,6 +32,7 @@ fn home() -> Snapshot {
         up,
         speed_mbps: speed,
         physical: name.starts_with("lan"),
+        peer_mbps: None,
     };
     let neighbour = |m: u8, a: &str| Neighbour { mac: mac(m), address: ip(a), device: "br-lan".into(), fresh: true };
     let host = |m: u8, name: &str| StaticHost { name: name.into(), macs: vec![mac(m)], address: None };
@@ -196,10 +197,14 @@ fn owner_names_and_pictures_win() {
     let list = alias::change(Vec::new(), mac(1), " it's\u{1} mine ", "nonsense");
     assert_eq!(list, [Alias { mac: mac(1), name: "it's mine".into(), icon: String::new() }]);
     assert_eq!(alias::parse(&alias::format(&list)), list);
-    assert!(alias::change(list, mac(1), "", "").is_empty());
+    // Clearing both keeps the device recognised; an unnamed one gets no entry.
+    assert_eq!(alias::change(list, mac(1), "", ""), [Alias { mac: mac(1), name: String::new(), icon: String::new() }]);
+    assert!(alias::change(Vec::new(), mac(1), "", "").is_empty());
     assert!(alias::save("zz:zz", "x", "").is_err());
+    assert!(alias::confirm("").is_err() && alias::confirm(",").is_err() && alias::confirm("zz").is_err());
 
-    let many: Vec<Alias> = (0..=255).map(|i| Alias { mac: mac(i), name: "x".into(), icon: String::new() }).collect();
+    let many: Vec<Alias> =
+        (0..512u16).map(|i| Alias { mac: [2, 0, 0, 0, (i >> 8) as u8, i as u8], name: "x".into(), icon: String::new() }).collect();
     assert!(alias::full(&many, [0x04; 6], "new", ""));
     assert!(!alias::full(&many, mac(7), "renamed", "") && !alias::full(&many, [0x04; 6], "", ""));
 }
@@ -270,7 +275,7 @@ fn tailscale_and_docker_answers() {
     let t = build(&s, &show("vpn"));
     assert_eq!(get(&t.root, "net-tailscale0").sub, ["1 of 2 online"]);
     assert_eq!(get(&t.root, "net-tailscale0").children.len(), 1, "offline peers only with Offline");
-    assert_eq!(get(&t.root, "peer-tailscale0-1").icon, Icon::Phone);
+    assert_eq!(get(&t.root, "peer-tailscale0-1").icon, Icon::Iphone);
     assert_eq!(build(&s, &show("vpn,offline")).root.find("net-tailscale0").unwrap().children.len(), 2);
     assert!(build(&s, &Options::default()).root.find("net-docker").is_none());
     assert!(get(&build(&s, &show("vpn,infra")).root, "net-docker").children.is_empty());

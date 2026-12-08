@@ -4,7 +4,7 @@
 use crate::model::*;
 use crate::netlink::{self as nl, attributes, Socket};
 use crate::tree::{self, Options};
-use crate::{alias, sources, uci};
+use crate::{alias, ethtool, sources, uci};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -93,6 +93,10 @@ fn links(socket: &mut Socket) -> io::Result<HashMap<u32, Link>> {
         // Not a radio and not the internal link between CPU and switch chip.
         let has = |entry: &str| Path::new(&format!("{sys}/{entry}")).exists();
         link.physical = has("device") && !has("phy80211") && !has("dsa");
+        // Asked only about a slow cable: is the other end to blame, or the wire?
+        if link.physical && link.up && link.speed_mbps.is_some_and(|s| s <= 100) {
+            link.peer_mbps = ethtool::peer_speed(&link.name);
+        }
         found.insert(index, link);
     }
     for (index, master) in masters {
@@ -367,7 +371,7 @@ pub fn static_hosts(sections: &[uci::Section]) -> Vec<StaticHost> {
 pub fn interfaces(sections: &[uci::Section]) -> Vec<Interface> {
     sections
         .iter()
-        .filter(|s| s.kind == "interface")
+        .filter(|s| s.kind == "interface" && s.get("disabled") != Some("1"))
         .map(|s| Interface {
             name: s.name.clone(),
             device: s.get("device").unwrap_or_default().to_string(),

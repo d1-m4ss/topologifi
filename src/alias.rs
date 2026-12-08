@@ -10,7 +10,7 @@ use std::io;
 pub const PATH: &str = "/etc/config/topologifi";
 const NAME_LIMIT: usize = 40;
 const LOCK: &str = "/tmp/topologifi.lock";
-const COUNT_LIMIT: usize = 256;
+const COUNT_LIMIT: usize = 512;
 
 pub fn parse(text: &str) -> Vec<Alias> {
     uci::parse(text)
@@ -49,14 +49,26 @@ pub fn full(list: &[Alias], mac: Mac, name: &str, icon: &str) -> bool {
     wanted && list.len() >= COUNT_LIMIT && list.iter().all(|a| a.mac != mac)
 }
 
-/// Sets or, with neither a name nor a picture, removes the entry of `mac`.
+/// Sets the name and picture of `mac`. A device that had an entry keeps a bare
+/// one when both are cleared: its owner has recognised it.
 pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str) -> Vec<Alias> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(NAME_LIMIT).collect();
     let name = name.trim().to_string();
     let icon = if pictures::by_name(icon).is_some() { icon.to_string() } else { String::new() };
+    let had = list.iter().any(|a| a.mac == mac);
     list.retain(|a| a.mac != mac);
-    if (!name.is_empty() || !icon.is_empty()) && list.len() < COUNT_LIMIT {
+    if (had || !name.is_empty() || !icon.is_empty()) && list.len() < COUNT_LIMIT {
         list.push(Alias { mac, name, icon });
+    }
+    list
+}
+
+/// Bare entries for the devices their owner recognises.
+pub fn recognise(mut list: Vec<Alias>, macs: &[Mac]) -> Vec<Alias> {
+    for &mac in macs {
+        if list.len() < COUNT_LIMIT && list.iter().all(|a| a.mac != mac) {
+            list.push(Alias { mac, name: String::new(), icon: String::new() });
+        }
     }
     list
 }
@@ -66,20 +78,46 @@ pub fn read() -> Vec<Alias> {
 }
 
 /// `mac` as twelve hex digits or with colons.
-pub fn save(mac: &str, name: &str, icon: &str) -> io::Result<()> {
+fn address(mac: &str) -> io::Result<Mac> {
     let digits: String = mac.chars().filter(|&c| c != ':').collect();
-    let mac = (digits.len() == 12 && digits.is_ascii())
+    (digits.len() == 12 && digits.is_ascii())
         .then(|| (0..6).map(|i| &digits[2 * i..2 * i + 2]).collect::<Vec<_>>().join(":"))
         .and_then(|m| parse_mac(&m))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a MAC address"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a MAC address"))
+}
+
+/// Rewrites the file with what `edit` makes of the list.
+fn update(edit: impl FnOnce(Vec<Alias>) -> io::Result<Vec<Alias>>) -> io::Result<()> {
     // Two tabs saving at once must not lose one of the names.
     let lock = fs::File::create(LOCK)?;
     lock.lock()?;
-    let list = read();
-    if full(&list, mac, name, icon) {
-        return Err(io::Error::other("too many named devices"));
-    }
+    let list = edit(read())?;
     let temporary = format!("{PATH}.{}", std::process::id());
-    fs::write(&temporary, format(&change(list, mac, name, icon)))?;
+    fs::write(&temporary, format(&list))?;
     fs::rename(&temporary, PATH)
+}
+
+pub fn save(mac: &str, name: &str, icon: &str) -> io::Result<()> {
+    let mac = address(mac)?;
+    update(|list| {
+        if full(&list, mac, name, icon) {
+            return Err(io::Error::other("too many named devices"));
+        }
+        Ok(change(list, mac, name, icon))
+    })
+}
+
+/// `macs` separated by commas.
+pub fn confirm(macs: &str) -> io::Result<()> {
+    let macs = macs.split(',').filter(|m| !m.is_empty()).map(address).collect::<io::Result<Vec<_>>>()?;
+    if macs.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no MAC address"));
+    }
+    update(|list| {
+        let fresh = macs.iter().filter(|m| list.iter().all(|a| a.mac != **m)).count();
+        if list.len() + fresh > COUNT_LIMIT {
+            return Err(io::Error::other("too many named devices"));
+        }
+        Ok(recognise(list, &macs))
+    })
 }

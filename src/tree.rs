@@ -30,7 +30,12 @@ pub struct Options {
     /// VPN peers and containers.
     pub vpn: bool,
     pub provider: bool,
+    /// Mark devices the owner has not recognised yet.
+    pub news: bool,
 }
+
+/// Wi-Fi signal below this is worth pointing at.
+const WEAK_DBM: i8 = -70;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
@@ -42,6 +47,7 @@ pub enum Icon {
     Computer,
     Laptop,
     Phone,
+    Iphone,
     Tablet,
     Reader,
     Screen,
@@ -65,6 +71,10 @@ pub struct Node {
     pub label: String,
     /// Lines under the label.
     pub sub: Vec<String>,
+    /// One more line, drawn as a warning.
+    pub warn: Option<String>,
+    /// A device that is neither configured nor recognised by the owner.
+    pub unknown: bool,
     /// Shown on hover.
     pub tooltip: String,
     /// Text on the line to the parent.
@@ -93,6 +103,8 @@ impl Node {
             icon,
             label: label.into(),
             sub: Vec::new(),
+            warn: None,
+            unknown: false,
             tooltip: String::new(),
             link: String::new(),
             side: String::new(),
@@ -120,6 +132,8 @@ pub struct Tree {
     pub online: usize,
     pub offline: usize,
     pub sockets: Vec<Socket>,
+    /// MACs of the unrecognised devices, empty unless they are marked.
+    pub unknown: Vec<String>,
 }
 
 /// A socket on the case, for the port panel.
@@ -144,6 +158,8 @@ struct Client<'a> {
     kind: Option<Icon>,
     rate: Option<Rate>,
     alias: Option<(String, String)>,
+    /// Has a static lease, or the owner named or confirmed it.
+    known: bool,
 }
 
 fn usable(mac: &Mac) -> bool {
@@ -197,6 +213,8 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Reader
     } else if has(&["homepod", "sonos", "speaker", "alexa", "nest-audio"]) || word(&["echo"]) {
         Icon::Speaker
+    } else if has(&["iphone"]) {
+        Icon::Iphone
     } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
         Icon::Phone
     } else if has(&["tv", "chromecast", "shield", "roku", "kodi"]) {
@@ -245,6 +263,7 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
             kind: None,
             rate: None,
             alias: None,
+            known: false,
         })
     }
 
@@ -298,6 +317,7 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
     for host in &s.hosts {
         for mac in host.macs.iter().filter(|m| usable(m) && !own.contains(*m)) {
             let c = entry(&mut found, *mac);
+            c.known = true;
             if !host.name.is_empty() {
                 c.name = Some(host.name.clone());
             }
@@ -310,6 +330,7 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
         if let Some(c) = found.get_mut(&a.mac) {
             c.kind = pictures::by_name(&a.icon);
             c.alias = Some((a.name.clone(), a.icon.clone()));
+            c.known = true;
         }
     }
     for c in found.values_mut() {
@@ -330,6 +351,14 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
         }
     }
     found
+}
+
+/// The MACs of the devices drawn as new.
+fn badges(node: &Node, found: &mut Vec<String>) {
+    if node.unknown {
+        found.extend(node.id.strip_prefix("c-").map(String::from));
+    }
+    node.children.iter().for_each(|c| badges(c, found));
 }
 
 fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
@@ -359,10 +388,11 @@ fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
     }
     let mut extra = Vec::new();
     if let Some((radio, station)) = c.radio {
-        if o.signal {
-            if let Some(dbm) = station.signal_dbm {
-                extra.push(format!("{dbm} dBm"));
-            }
+        // A weak signal is said even when the labels are off.
+        match station.signal_dbm {
+            Some(dbm) if dbm < WEAK_DBM => node.warn = Some(format!("weak signal {dbm} dBm")),
+            Some(dbm) if o.signal => extra.push(format!("{dbm} dBm")),
+            _ => {}
         }
         if o.wifi {
             if let Some(rate) = station.tx_rate {
@@ -399,6 +429,7 @@ fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
     tip.extend(c.addresses.iter().map(|a| a.to_string()));
     node.tooltip = tip.join("\n");
     node.dimmed = !c.online;
+    node.unknown = o.news && !c.known;
     node
 }
 
@@ -596,7 +627,8 @@ fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
     node.dimmed = online == 0;
     for (i, peer) in t.peers.iter().enumerate().filter(|(_, p)| p.online || o.offline) {
         let kind = match peer.system.as_str() {
-            "iOS" | "android" => Icon::Phone,
+            "iOS" => Icon::Iphone,
+            "android" => Icon::Phone,
             "macOS" => Icon::Laptop,
             "windows" => Icon::Computer,
             "tvOS" => Icon::Screen,
@@ -645,6 +677,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
             node.id = "gateway".into();
             node.icon = Icon::Router;
             node.dimmed = false;
+            node.unknown = false;
             gateway_node = Some(node);
         }
     }
@@ -695,6 +728,10 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
             _ if port.up => "up".into(),
             _ => "no link".into(),
         });
+        // The device offers gigabit and got less: suspect the cable.
+        if let Some(peer) = port.peer_mbps.filter(|&p| port.up && p >= 1000 && port.speed_mbps.is_some_and(|s| s <= 100)) {
+            node.warn = Some(format!("device can do {}", speed_name(peer)));
+        }
         // Several MACs behind one socket: there is a switch or an AP we cannot see.
         if let Some(neighbour) = announced {
             // Its own address is the switch itself, not a device behind it.
@@ -714,7 +751,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         router.children.push(node);
     }
 
-    // Other physical sockets that have a cable but are neither LAN nor the uplink (a second WAN).
+    // Other sockets configured towards a provider (a backup WAN), with a cable or without.
     for link in s.links.iter().filter(|l| l.physical && l.master.is_none() && up.port.as_deref() != Some(&l.name)) {
         let Some(interface) = s.interfaces.iter().find(|i| {
             let on_it = i.device.split('.').next() == Some(link.name.as_str());
@@ -722,12 +759,10 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         }) else {
             continue;
         };
-        if !link.up && !o.idle {
-            continue;
-        }
         let mut node = Node::new(format!("port-{}", link.name), Icon::Port, link.name.clone());
         node.dimmed = !link.up;
-        node.sub.push(format!("{} (standby)", interface.name));
+        node.sub.push(format!("WAN · {}", interface.name));
+        node.sub.push(if link.up { "standby".into() } else { "not connected".into() });
         router.children.push(node);
     }
 
@@ -847,5 +882,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         })
         .collect();
     sockets.sort_by(|a, b| a.name.cmp(&b.name));
-    Tree { root: internet, online, offline, sockets }
+    let mut unknown = Vec::new();
+    badges(&internet, &mut unknown);
+    Tree { root: internet, online, offline, sockets, unknown }
 }

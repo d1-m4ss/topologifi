@@ -29,19 +29,22 @@ fn main() {
         up,
         speed_mbps: speed,
         physical: name.starts_with("lan"),
+        peer_mbps: None,
     };
-    let devices: [Device; 11] = [
+    let devices: [Device; 12] = [
         (1, "nas", "192.168.1.10", "lan1", None, 18_400_000, 950_000),
         (2, "office-pc", "192.168.1.11", "lan2", None, 0, 0),
         (3, "printer", "192.168.1.12", "lan3", None, 0, 0),
         (4, "tv-livingroom", "192.168.1.13", "lan3", None, 7_800_000, 120_000),
         (5, "doorbell-cam", "192.168.1.20", "phy0-ap0", Some(-58), 0, 640_000),
-        (6, "smart-plug", "192.168.1.21", "phy0-ap0", Some(-66), 0, 0),
+        (6, "smart-plug", "192.168.1.21", "phy0-ap0", Some(-76), 0, 0),
         (7, "speaker-kitchen", "192.168.1.22", "phy0-ap0", Some(-52), 0, 0),
         (8, "alex-iphone", "192.168.1.30", "phy1-ap0", Some(-47), 3_100_000, 210_000),
         (9, "sam-macbook-air", "192.168.1.31", "phy1-ap0", Some(-55), 22_000_000, 1_400_000),
         (10, "ipad", "192.168.1.32", "phy1-ap0", Some(-61), 0, 0),
         (11, "game-console-ps5", "192.168.1.33", "phy1-ap0", Some(-49), 41_000_000, 600_000),
+        // Nobody has recognised this one: no static lease.
+        (12, "esp32-sensor", "192.168.1.57", "phy0-ap0", Some(-63), 0, 0),
     ];
 
     let radio = |ifname: &str, ssid: &str, frequency: u32| Radio {
@@ -68,9 +71,10 @@ fn main() {
         links: vec![
             link("br-lan", 0, None, true, None),
             link("lan1", 1, Some("br-lan"), true, Some(2500)),
-            link("lan2", 2, Some("br-lan"), true, Some(1000)),
+            // The PC can do gigabit; the cable only manages 100.
+            Link { peer_mbps: Some(1000), ..link("lan2", 2, Some("br-lan"), true, Some(100)) },
             link("lan3", 3, Some("br-lan"), true, Some(1000)),
-            link("lan4", 4, Some("br-lan"), false, None),
+            link("lan4", 4, None, false, None),
             link("wan", 5, None, true, Some(2500)),
             link("phy0-ap0", 6, Some("br-lan"), true, None),
             link("phy1-ap0", 7, Some("br-lan"), true, None),
@@ -87,15 +91,18 @@ fn main() {
         radios: vec![radio("phy0-ap0", "Home-IoT", 2437), radio("phy1-ap0", "Home", 5180)],
         hosts: devices
             .iter()
+            .filter(|d| d.0 != 12)
             .map(|d| StaticHost { name: d.1.into(), macs: vec![mac(d.0)], address: None })
             .chain([StaticHost { name: "old-laptop".into(), macs: vec![mac(40)], address: Some(ip("192.168.1.40")) }])
             .collect(),
         interfaces: vec![
             Interface { name: "lan".into(), device: "br-lan".into(), proto: "static".into(), gateway: false },
             Interface { name: "wan".into(), device: "wan".into(), proto: "dhcp".into(), gateway: false },
+            Interface { name: "wan2".into(), device: "lan4".into(), proto: "dhcp".into(), gateway: false },
         ],
+        leases: vec![Lease { mac: mac(12), address: ip("192.168.1.57"), name: "esp32-sensor".into() }],
         events: vec![
-            LinkEvent { time: "Mon 18:02:11".into(), device: "lan2".into(), state: "Up 1Gbps/Full".into() },
+            LinkEvent { time: "Mon 18:02:11".into(), device: "lan2".into(), state: "Up 100Mbps/Full".into() },
             LinkEvent { time: "Mon 18:02:04".into(), device: "lan2".into(), state: "Down".into() },
         ],
         tunnels: vec![Tunnel {

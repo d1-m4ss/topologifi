@@ -114,6 +114,11 @@ rpc "$session" topologifi render '{"show":"signal","fold":""}' > /tmp/http.json
 check "render over HTTP with a session" grep -q '"svg"' /tmp/http.json
 rpc 00000000000000000000000000000000 topologifi render '{}' > /tmp/anon.json
 check "render refused without login" sh -c '! grep -q "\"svg\"" /tmp/anon.json'
+rpc "$session" topologifi known '{"macs":"020000000009"}' > /tmp/known.json
+check "a confirmed device is stored" grep -qi "02:00:00:00:00:09" /etc/config/topologifi
+rpc 00000000000000000000000000000000 topologifi known '{"macs":"02000000000a"}' >/dev/null 2>&1
+rpc "$session" topologifi known '{"macs":"nonsense"}' >/dev/null 2>&1
+check "no confirming without login or with nonsense" sh -c '[ "$(grep -c "option mac" /etc/config/topologifi)" = 1 ]'
 
 check "package removes" apk del luci-app-topologifi
 reload

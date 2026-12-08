@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 pub const SIGNATURE: &str =
-    r#"{"render":{"fold":"string","show":"string"},"alias":{"mac":"string","name":"string","icon":"string"}}"#;
+    r#"{"render":{"fold":"string","show":"string"},"alias":{"mac":"string","name":"string","icon":"string"},"known":{"macs":"string"}}"#;
 
 pub fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -56,6 +56,7 @@ pub fn options(arguments: &str) -> Options {
             "infra" => o.infra = true,
             "vpn" => o.vpn = true,
             "provider" => o.provider = true,
+            "new" => o.news = true,
             _ => {}
         }
     }
@@ -63,8 +64,9 @@ pub fn options(arguments: &str) -> Options {
 }
 
 pub fn answer(r: &Rendered) -> String {
+    let list = |items: &[String]| items.iter().map(|i| quote(i)).collect::<Vec<_>>().join(",");
     format!(
-        "{{\"svg\":{},\"width\":{},\"height\":{},\"anchor_x\":{},\"anchor_y\":{},\"online\":{},\"offline\":{},\"panel\":{},\"events\":[{}]}}",
+        "{{\"svg\":{},\"width\":{},\"height\":{},\"anchor_x\":{},\"anchor_y\":{},\"online\":{},\"offline\":{},\"panel\":{},\"events\":[{}],\"unknown\":[{}]}}",
         quote(&r.svg),
         r.width,
         r.height,
@@ -73,6 +75,7 @@ pub fn answer(r: &Rendered) -> String {
         r.online,
         r.offline,
         quote(&r.panel),
-        r.events.iter().map(|e| quote(e)).collect::<Vec<_>>().join(",")
+        list(&r.events),
+        list(&r.unknown)
     )
 }

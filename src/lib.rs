@@ -4,6 +4,7 @@
 pub mod alias;
 pub mod collect;
 pub mod dns;
+pub mod ethtool;
 pub mod json;
 pub mod layout;
 pub mod model;
@@ -32,6 +33,8 @@ pub struct Rendered {
     /// Port panel and link log of the infrastructure view.
     pub panel: String,
     pub events: Vec<String>,
+    /// MACs of the devices marked as new, as twelve hex digits.
+    pub unknown: Vec<String>,
 }
 
 pub fn render(snapshot: &Snapshot, options: &Options) -> Rendered {
@@ -47,5 +50,6 @@ pub fn render(snapshot: &Snapshot, options: &Options) -> Rendered {
         offline: tree.offline,
         panel: if options.infra { svg::panel(&tree.sockets) } else { String::new() },
         events: snapshot.events.iter().map(|e| format!("{}  {}  {}", e.time, e.device, e.state)).collect(),
+        unknown: tree.unknown,
     }
 }

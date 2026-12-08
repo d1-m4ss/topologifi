@@ -1,8 +1,10 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
+use topologifi::tree::Options;
 use topologifi::{alias, collect, render, rpc, sources};
 
-/// Arguments are a handful of node ids and option names.
+/// Arguments are a handful of node ids and option names, or the MACs of every
+/// device the list of recognised ones can hold.
 const ARGUMENT_LIMIT: u64 = 16 * 1024;
 
 fn arguments() -> String {
@@ -40,8 +42,28 @@ fn main() -> ExitCode {
                 Err(error) => failure(error),
             }
         }
+        ["call", "known"] => {
+            let members = rpc::string_members(&arguments());
+            match alias::confirm(members.get("macs").map_or("", String::as_str)) {
+                Ok(()) => "{\"saved\":true}".to_string(),
+                Err(error) => failure(error),
+            }
+        }
+        // For a bug report: what the router says about its sockets.
+        ["links"] => match collect::snapshot(&Options::default()) {
+            Ok(snapshot) => {
+                let mut sockets: Vec<_> = snapshot.links.iter().filter(|l| l.physical).collect();
+                sockets.sort_by(|a, b| a.name.cmp(&b.name));
+                sockets
+                    .iter()
+                    .map(|l| format!("{} up={} speed={:?} peer={:?}", l.name, l.up, l.speed_mbps, l.peer_mbps))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+            Err(error) => failure(error),
+        },
         _ => {
-            eprintln!("usage: topologifi list | topologifi call render|alias  (rpcd plugin)");
+            eprintln!("usage: topologifi list | call render|alias|known | links  (rpcd plugin)");
             return ExitCode::from(2);
         }
     };

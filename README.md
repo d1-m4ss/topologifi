@@ -23,6 +23,9 @@ The pictures on this page show an invented network.
 | 🏷️ **Labels and filters** | signal, SSID, channel, Wi-Fi rate, wired speed, offline devices, unused ports |
 | 🖼️ **Devices you can recognise** | pictures picked from the host name; rename a device, change its picture or use your own photo |
 | 🔐 **VPN and containers** | Tailscale and WireGuard peers, Docker containers |
+| 🔎 **Find and save** | find a device by name, IP or MAC; save the map as PNG or SVG |
+| ⚠️ **Problems stand out** | weak Wi-Fi (worse than −70 dBm), a gigabit device linked at 100 Mbit/s or less, a backup WAN without a cable |
+| 🆕 **New devices** | marked until you say they are yours |
 | 🪶 **Light** | no daemon: it runs only while the page is open; a 0.7 MB static binary, one picture in about 40 ms on a GL-MT6000 |
 | 🌓 **Light and dark** | follows the LuCI theme |
 
@@ -38,7 +41,7 @@ The pictures on this page show an invented network.
 
 ## ✅ Requirements
 
-- OpenWrt **25.12 or newer** (packages are `apk`), with LuCI.
+- OpenWrt **24.10** (`opkg`) or **25.12 and newer** (`apk`), with LuCI.
 - An **ARM64 (aarch64)** router.
 - Tested on a GL.iNet GL-MT6000 (Flint 2). Reports from other routers are welcome.
 
@@ -58,6 +61,8 @@ Then open **Status → Topology** (log in again if the entry is missing).
 <details>
 <summary><b>The same by hand</b></summary>
 
+OpenWrt 25.12 and newer:
+
 ```sh
 wget -O /etc/apk/keys/topologifi.pem https://d1-m4ss.github.io/topologifi/topologifi.pem
 ```
@@ -70,27 +75,59 @@ wget -O /etc/apk/keys/topologifi.pem https://d1-m4ss.github.io/topologifi/topolo
 apk update && apk add luci-app-topologifi
 ```
 
+OpenWrt 24.10:
+
+```sh
+wget -O /tmp/topologifi.pub https://d1-m4ss.github.io/topologifi/topologifi-opkg.pub && cp /tmp/topologifi.pub /etc/opkg/keys/$(usign -F -p /tmp/topologifi.pub)
+```
+
+```sh
+. /etc/openwrt_release; echo "src/gz topologifi https://d1-m4ss.github.io/topologifi/opkg/$DISTRIB_ARCH" >> /etc/opkg/customfeeds.conf
+```
+
+```sh
+opkg update && opkg install luci-app-topologifi
+```
+
 </details>
 
 ### Update
 
+OpenWrt 25.12 and newer:
+
 ```sh
 apk update && apk upgrade luci-app-topologifi
+```
+
+OpenWrt 24.10:
+
+```sh
+opkg update && opkg upgrade luci-app-topologifi
 ```
 
 Or **System → Software** in LuCI. Your device names and pictures are kept.
 
 ### Uninstall
 
+OpenWrt 25.12 and newer:
+
 ```sh
 apk del luci-app-topologifi
 ```
 
+OpenWrt 24.10:
+
+```sh
+opkg remove luci-app-topologifi
+```
+
 The names you gave to devices stay in `/etc/config/topologifi`. To forget the feed as well, delete
-`/etc/apk/keys/topologifi.pem` and the `topologifi` line in `/etc/apk/repositories.d/customfeeds.list`.
+`/etc/apk/keys/topologifi.pem` and the `topologifi` line in `/etc/apk/repositories.d/customfeeds.list`
+(24.10: the `topologifi` line in `/etc/opkg/customfeeds.conf`).
 
 **After a firmware upgrade** the package is gone, as any package you added yourself: run
-`apk update && apk add luci-app-topologifi` again. The feed, its key, device names and your pictures are kept.
+`apk update && apk add luci-app-topologifi` (24.10: `opkg update && opkg install luci-app-topologifi`) again.
+The feed, its key, device names and your pictures are kept.
 Attended Sysupgrade (`owut`) builds images from official packages only, so leave this one out of the request.
 
 ## 🖱️ Using it
@@ -98,8 +135,14 @@ Attended Sysupgrade (`owut`) builds images from official packages only, so leave
 - **Drag** to move, **wheel or pinch** to zoom, click the blue dot to **fold** a branch.
 - Click a device for its details; there you can **rename** it or change its picture.
 - Tick **Show internet traffic** to see who is online right now.
+- **Find** takes a name, an IP or a MAC address; Enter goes to the next match.
+- **Download** saves the whole map as PNG or SVG.
+- A **new** badge marks a device with no static lease that you have neither renamed nor confirmed. Press
+  **This is mine** in its details, or **All mine** to accept everything at once.
 
 ### Optional extras
+
+On OpenWrt 24.10 use `opkg install` instead of `apk add`.
 
 | For | You need |
 |---|---|
@@ -124,6 +167,9 @@ Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/d
 | Switch, N devices | several MAC addresses behind one socket: a switch, access point or hypervisor |
 | Unknown port | the device answers, but the bridge no longer remembers its port |
 | Offline | known from static leases or DHCP, not seen now |
+| weak signal | the Wi-Fi signal is worse than −70 dBm |
+| device can do 1 GbE | the device offers more than the 100 or 10 Mbit/s it got: check the cable |
+| WAN, standby / not connected | a configured backup uplink, with or without a link |
 | a port with no devices | the link is up, nothing has sent anything recently (a sleeping PC) |
 | +N after an address | the device has N more IPv4 addresses (hover to see them) |
 
@@ -134,9 +180,10 @@ Devices sharing one static name (phones with random MAC addresses) are drawn onc
 - Nothing leaves the router, with one exception you have to tick: **Provider name** asks Cloudflare and Team Cymru
   over DNS which network your public address belongs to, normally once a day (and again after a reboot or a failed
   try).
+- A saved picture of the map has no MAC addresses, but it does show names and IP addresses.
 - The page needs your LuCI login. Device names from the network are treated as untrusted text.
 - It reads netlink, sysfs, `/tmp/dhcp.leases` and `/etc/config`. It writes to flash only `/etc/config/topologifi`
-  (when you rename a device) and `/etc/topologifi.provider` (when the provider name changes).
+  (when you rename or confirm a device) and `/etc/topologifi.provider` (when the provider name changes).
 
 ## 🔧 How it works
 
@@ -149,18 +196,20 @@ visible. Close the tab and nothing is left running.
 Docker on an arm64 host is all that is needed.
 
 ```sh
-sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk
+sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk and .ipk
 sh tools/vm-test.sh      # end-to-end test in an OpenWrt container
 sh tools/vm-faults.sh    # booting container: cable, network restart, reboot
-sh tools/vm-feed.sh      # package feed: install, update, remove, foreign signature
+sh tools/vm-feed.sh      # apk feed: install, update, remove, foreign signature
+sh tools/vm-opkg.sh      # the same for the opkg feed on OpenWrt 24.10
 ```
 
 Unit tests: `cargo test`. Screenshots use the invented network of `examples/demo.rs`.
 
 **Releasing.** Set the version in `Cargo.toml`, commit, push a tag `v<version>`. CI tests, builds, creates the
-GitHub release and publishes the signed feed to GitHub Pages. It needs, once: the secret `APK_SIGN_KEY` (an ECDSA
-P-256 private key, `openssl ecparam -name prime256v1 -genkey -noout`; keep a copy, routers trust its public half),
-Pages with source "GitHub Actions", and tags `v*` allowed to deploy to the `github-pages` environment.
+GitHub release and publishes the signed feeds to GitHub Pages. It needs, once: the secret `APK_SIGN_KEY` (an ECDSA
+P-256 private key, `openssl ecparam -name prime256v1 -genkey -noout`; keep a copy, routers trust its public half);
+for the opkg feed the secret `USIGN_KEY` (`usign -G`) with its public half in `keys/topologifi-opkg.pub`;
+Pages with source "GitHub Actions"; and tags `v*` allowed to deploy to the `github-pages` environment.
 
 ## 💡 Inspiration
 
@@ -169,4 +218,5 @@ endorsed by Ubiquiti; UniFi is a trademark of Ubiquiti Inc.
 
 ## 📄 License
 
-[Apache-2.0](LICENSE). © 2026 d1-m4ss.
+[Apache-2.0](LICENSE). © 2026 d1-m4ss. Toolbar icons: [Tabler Icons](https://tabler.io/icons), MIT (see
+[NOTICE](NOTICE)).

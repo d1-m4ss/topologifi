@@ -35,7 +35,8 @@ for d in v1 v2 bad; do docker cp "$work/$d" "topologifi-feed:/root/$d"; done
 vm 'mkdir -p /var/lock /var/run /srv; apk update >/dev/null 2>&1 || { sleep 10; apk update >/dev/null 2>&1; }
 cp -r /root/v1 /srv/feed; uhttpd -p 127.0.0.1:8000 -h /srv'
 published() { vm "rm -rf /srv/feed && cp -r /root/$1 /srv/feed"; }
-installed() { echo "apk list --installed 2>/dev/null | grep -q '^luci-app-topologifi-1.0.0-r$1 '"; }
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+installed() { echo "apk list --installed 2>/dev/null | grep -q '^luci-app-topologifi-$version-r$1 '"; }
 
 check "get.sh adds the feed and installs" 'cp /root/get.sh /tmp/get.sh && TOPOLOGIFI_FEED=http://127.0.0.1:8000/feed sh /tmp/get.sh && [ ! -e /tmp/get.sh ]'
 check "release 1 is installed" "$(installed 1)"

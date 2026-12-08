@@ -8,13 +8,48 @@
 const callRender = rpc.declare({ object: 'topologifi', method: 'render', params: [ 'fold', 'show' ], reject: true });
 const callAlias = rpc.declare({ object: 'topologifi', method: 'alias', params: [ 'mac', 'name', 'icon' ], reject: true });
 
+const callKnown = rpc.declare({ object: 'topologifi', method: 'known', params: [ 'macs' ], reject: true });
+
 const INTERVAL = 5000;
 /* traffic needs two readings: ask for the second one sooner */
 const SOON = 2200;
 const KEY = 'luci-app-topologifi';
-const DEFAULTS = [ 'signal', 'vpn' ];
-const KINDS = [ 'computer', 'laptop', 'phone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'printer', 'router', 'device' ];
+const DEFAULTS = [ 'signal', 'vpn', 'new' ];
+const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'printer', 'router', 'device' ];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* toolbar icons: Tabler Icons, MIT licence, see NOTICE */
+const FRAME = '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M9 4v16"/>';
+const GLASS = '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>';
+const ICONS = {
+	hide: FRAME + '<path d="M15 10l-2 2l2 2"/>',
+	show: FRAME + '<path d="M14 10l2 2l-2 2"/>',
+	find: GLASS,
+	refresh: '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
+	router: '<path d="M11.5 12a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0" fill="currentColor"/><path d="M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M12 3l0 2"/><path d="M3 12l2 0"/><path d="M12 19l0 2"/><path d="M19 12l2 0"/>',
+	all: '<path d="M16 4l4 0l0 4"/><path d="M14 10l6 -6"/><path d="M8 20l-4 0l0 -4"/><path d="M4 20l6 -6"/><path d="M16 20l4 0l0 -4"/><path d="M14 14l6 6"/><path d="M8 4l-4 0l0 4"/><path d="M4 4l6 6"/>',
+	closer: GLASS + '<path d="M7 10l6 0"/><path d="M10 7l0 6"/>',
+	farther: GLASS + '<path d="M7 10l6 0"/>',
+	download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>'
+};
+const icon = (name) => {
+	const span = document.createElement('span');
+	span.className = 'tp-i';
+	span.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+		'stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+	return span;
+};
+
+/* hand a finished file to the browser */
+const keep = (blob, name) => {
+	const link = document.createElement('a');
+	link.href = URL.createObjectURL(blob);
+	link.download = name;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
 
 /* host names come from the network: only ever set as text */
 const text = (tag, value, cls) => {
@@ -34,10 +69,15 @@ return view.extend({
 		let saved = {};
 		try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 		this.show = new Set(saved.show || DEFAULTS);
+		/* choices saved before there were new devices to mark */
+		if (saved.show && !saved.v)
+			this.show.add('new');
 		this.fold = new Set(saved.fold || []);
 		this.infra = !!saved.infra;
-		this.pointer = !!saved.pointer;
 		this.collapsed = !!saved.collapsed;
+		this.unknown = [];
+		this.matches = [];
+		this.found = null;
 		this.x = this.y = 0;
 		this.k = 1;
 		this.data = null;
@@ -64,6 +104,8 @@ return view.extend({
 		const wide = window.innerWidth > 800;
 		const group = (title, content, cls) => E('details', { 'open': wide ? '' : null, 'class': cls || '' }, [ E('summary', {}, title), ...content ]);
 		const button = (label, title, fn) => E('button', { 'type': 'button', 'class': 'btn cbi-button', 'title': title, 'click': fn }, label);
+		/* a toolbar button says what it does; on a phone only the icon is left */
+		const tool = (name, label, fn) => button([ icon(name), E('span', { 'class': 'tp-t' }, label) ], label, fn);
 		/* two buttons of which one is pressed */
 		const choice = (labels, current, pick) => {
 			const buttons = labels.map(([ label, title ], i) => button(label, title, () => {
@@ -82,6 +124,13 @@ return view.extend({
 			this.change();
 		};
 
+		this.mine = button('', _('Mark every new device as yours'), () => {
+			if (confirm(_('Mark all new devices as yours (%d)?').format(this.unknown.length)))
+				this.recognise(this.unknown);
+		});
+		this.mine.classList.add('tp-mine');
+		this.mine.hidden = true;
+
 		const panel = E('div', { 'class': 'tp-panel' }, [
 			choice([ [ _('Topology'), '' ], [ _('Infrastructure'), '' ] ], this.infra, (infra) => {
 				this.infra = infra;
@@ -90,7 +139,11 @@ return view.extend({
 				this.change();
 			}),
 			option('traffic', _('Show internet traffic'), 'tp-switch'),
-			group(_('Device status'), [ option('offline', _('Offline'), '', this.offline), option('idle', _('Unused ports')) ], 'tp-clients'),
+			group(_('Device status'), [
+				option('offline', _('Offline'), '', this.offline), option('idle', _('Unused ports')),
+				option('new', _('Mark new devices'), '', '', _('New: no static lease, not renamed and not confirmed by you')),
+				this.mine
+			], 'tp-clients'),
 			group(_('Labels'), [
 				option('ssid', _('SSID')), option('signal', _('Signal'), 'tp-clients'), option('channel', _('Channel')),
 				option('wifi', _('Wi-Fi rate'), 'tp-clients'), option('wired', _('Wired speed'), 'tp-clients')
@@ -101,31 +154,55 @@ return view.extend({
 			]),
 			group(_('Ports'), [ this.ports ], 'tp-infra-only'),
 			group(_('Link changes'), [ this.events ], 'tp-infra-only'),
-			E('div', { 'class': 'tp-row' }, [
-				E('span', {}, _('Navigation')),
-				choice([ [ '✋', _('Drag moves the picture') ], [ '➤', _('Pointer: select without moving') ] ], this.pointer, (pointer) => this.pointer = pointer)
-			]),
 			E('a', { 'href': '#', 'click': (ev) => { ev.preventDefault(); clear(); } }, _('Clear filters')),
 			this.status
 		]);
 
+		this.query = E('input', { 'type': 'search', 'placeholder': _('Name, IP or MAC'), 'input': () => this.search(), 'keydown': (ev) => {
+			if (ev.key == 'Enter') {
+				ev.preventDefault();
+				this.go(this.at + (ev.shiftKey ? -1 : 1));
+			}
+			else if (ev.key == 'Escape') {
+				finding(false);
+			}
+		} });
+		this.count = E('span', { 'class': 'tp-status' });
+		const find = E('div', { 'class': 'tp-find', 'hidden': '' }, [ this.query, this.count ]);
+		const finding = (open) => {
+			find.hidden = !open;
+			if (open)
+				return this.query.focus();
+			this.query.value = '';
+			this.search();
+		};
+		const formats = E('div', { 'class': 'tp-menu', 'hidden': '' }, [ 'png', 'svg' ].map((kind) =>
+			button(kind.toUpperCase(), _('Save the map as a %s file').format(kind.toUpperCase()), () => {
+				formats.hidden = true;
+				this.download(kind).catch((e) => this.status.textContent = _('Not saved: %s').format(e.message));
+			})));
+		this.sidebar = tool('hide', _('Hide filters'), () => {
+			this.collapsed = !this.collapsed;
+			this.store();
+			this.mode();
+		});
+
 		this.layout = E('div', { 'class': 'tp-layout' }, [
 			panel,
 			E('div', { 'class': 'tp-frame' }, [
-				this.viewport,
-				this.card,
 				E('div', { 'class': 'tp-tools' }, [
-					button('⇤', _('Hide or show the filters'), () => {
-						this.collapsed = !this.collapsed;
-						this.store();
-						this.mode();
-					}),
-					button('⟳', _('Refresh'), () => this.refresh()),
-					button('◎', _('Centre'), () => this.center()),
-					button('⤢', _('Fit to window'), () => this.fit(0.1)),
-					button('+', _('Zoom in'), () => this.zoom(1.25)),
-					button('−', _('Zoom out'), () => this.zoom(0.8))
-				])
+					this.sidebar,
+					E('span', { 'class': 'tp-drop' }, [ tool('find', _('Find'), () => finding(find.hidden)), find ]),
+					tool('refresh', _('Refresh'), () => this.refresh()),
+					tool('router', _('Go to router'), () => this.center()),
+					tool('all', _('Whole map'), () => this.fit(0.1)),
+					E('span', { 'class': 'tp-zoom' }, [
+						tool('closer', _('Zoom in'), () => this.zoom(1.25)),
+						tool('farther', _('Zoom out'), () => this.zoom(0.8))
+					]),
+					E('span', { 'class': 'tp-drop tp-end' }, [ tool('download', _('Download'), () => formats.hidden = !formats.hidden), formats ])
+				]),
+				E('div', { 'class': 'tp-stage' }, [ this.viewport, this.card ])
 			])
 		]);
 
@@ -143,8 +220,9 @@ return view.extend({
 				this.refresh();
 		});
 		requestAnimationFrame(() => this.refresh());
+		this.sheet = E('link', { 'rel': 'stylesheet', 'href': L.resource('topologifi/topologifi.css') });
 		return E('div', {}, [
-			E('link', { 'rel': 'stylesheet', 'href': L.resource('topologifi/topologifi.css') }),
+			this.sheet,
 			E('h2', {}, _('Topology')),
 			this.layout
 		]);
@@ -153,13 +231,135 @@ return view.extend({
 	mode() {
 		this.layout.classList.toggle('tp-infra', this.infra);
 		this.layout.classList.toggle('tp-collapsed', this.collapsed);
+		const label = this.collapsed ? _('Show filters') : _('Hide filters');
+		this.sidebar.title = label;
+		this.sidebar.replaceChildren(icon(this.collapsed ? 'show' : 'hide'), E('span', { 'class': 'tp-t' }, label));
 	},
 
 	store() {
 		try {
-			localStorage.setItem(KEY, JSON.stringify({ show: [ ...this.show ], fold: [ ...this.fold ],
-				infra: this.infra, pointer: this.pointer, collapsed: this.collapsed }));
+			localStorage.setItem(KEY, JSON.stringify({ v: 2, show: [ ...this.show ], fold: [ ...this.fold ],
+				infra: this.infra, collapsed: this.collapsed }));
 		} catch (e) {}
+	},
+
+	/* devices whose name, address or MAC contains what was typed */
+	collect() {
+		const wanted = this.query.value.trim().toLowerCase();
+		if (!wanted)
+			return [];
+		/* a MAC may be typed without colons or with dashes */
+		const mac = /^[0-9a-f]{2}([:-]?[0-9a-f]{2}){2,5}$/.test(wanted) ? wanted.replace(/[:-]/g, '') : null;
+		return [ ...this.canvas.querySelectorAll('.tp-node') ].filter((node) => {
+			if (!/^(c-|peer-|gateway$)/.test(node.getAttribute('data-id')))
+				return false;
+			const about = [ ...node.querySelectorAll('title, text') ].map((t) => t.textContent).join('\n').toLowerCase();
+			return about.includes(wanted) || (mac && about.replace(/:/g, '').includes(mac));
+		});
+	},
+
+	search() {
+		this.matches = this.collect();
+		this.found = null;
+		if (this.matches.length)
+			return this.go(0);
+		this.mark();
+		this.count.textContent = this.query.value.trim() ? _('not found; offline devices and folded branches are hidden') : '';
+	},
+
+	/* brings the match number `at` to the middle */
+	go(at) {
+		const total = this.matches.length;
+		if (!total)
+			return;
+		this.at = (at + total) % total;
+		const node = this.matches[this.at];
+		this.found = node.getAttribute('data-id');
+		this.mark();
+		const box = node.getBBox();
+		this.k = Math.max(this.k, 1);
+		this.x = this.viewport.clientWidth / 2 - (box.x + box.width / 2) * this.k;
+		this.y = this.viewport.clientHeight / 2 - (box.y + box.height / 2) * this.k;
+		this.apply();
+		this.count.textContent = '%d / %d'.format(this.at + 1, total);
+	},
+
+	/* a frame around the device that was found; drawn again after each answer */
+	mark() {
+		this.canvas.querySelectorAll('.tp-found').forEach((frame) => frame.remove());
+		const node = this.found && this.canvas.querySelector('[data-id="%s"]'.format(CSS.escape(this.found)));
+		if (!node)
+			return;
+		const box = node.getBBox(), frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+		const set = { 'class': 'tp-found', x: box.x - 8, y: box.y - 6, width: box.width + 16, height: box.height + 12, rx: 8 };
+		Object.entries(set).forEach(([ key, value ]) => frame.setAttribute(key, value));
+		node.insertBefore(frame, node.firstChild);
+	},
+
+	/* the map as a file that looks the same away from this page */
+	async download(kind) {
+		if (!this.data)
+			return;
+		const svg = this.canvas.firstElementChild.cloneNode(true);
+		/* the hover texts and ids carry MAC addresses: not for a shared picture */
+		svg.querySelectorAll('title, .tp-found').forEach((e) => e.remove());
+		svg.querySelectorAll('*').forEach((e) => [ 'data-id', 'data-fold', 'data-name', 'data-kind', 'data-new' ].forEach((a) => e.removeAttribute(a)));
+		/* so does the label of a device that has no other name */
+		svg.querySelectorAll('text').forEach((t) =>
+			t.textContent = t.textContent.replace(/\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b/gi, _('unnamed device')));
+		for (const image of svg.querySelectorAll('image')) {
+			const blob = await fetch(image.getAttribute('href')).then((r) => r.ok ? r.blob() : null);
+			if (!blob) {
+				image.remove();
+				continue;
+			}
+			image.setAttribute('href', await new Promise((done) => {
+				const reader = new FileReader();
+				reader.onload = () => done(reader.result);
+				reader.readAsDataURL(blob);
+			}));
+		}
+		const look = getComputedStyle(this.layout);
+		const css = 'svg{color:%s;font-family:%s}'.format(look.color, look.fontFamily) + [ ...this.sheet.sheet.cssRules ]
+			.filter((rule) => rule.selectorText?.startsWith('.tp-svg')).map((rule) => rule.cssText).join('')
+			.replace(/var\((--tp-[a-z]+)\)/g, (_, name) => look.getPropertyValue(name).trim());
+		const add = (tag, attributes) => {
+			const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+			Object.entries(attributes).forEach(([ key, value ]) => element.setAttribute(key, value));
+			svg.insertBefore(element, svg.firstChild);
+			return element;
+		};
+		add('rect', { width: '100%', height: '100%', fill: look.getPropertyValue('--tp-bg').trim() });
+		add('style', {}).textContent = css;
+		const file = new Blob([ new XMLSerializer().serializeToString(svg) ], { type: 'image/svg+xml' });
+		const name = 'topology-%s.%s'.format(new Date().toISOString().slice(0, 10), kind);
+		if (kind == 'svg')
+			return keep(file, name);
+		const picture = new Image(), url = URL.createObjectURL(file);
+		picture.src = url;
+		await picture.decode();
+		const { width, height } = this.data;
+		/* twice the size for sharp text, less for a huge network */
+		const scale = Math.min(2, Math.sqrt(16e6 / (width * height)));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.round(width * scale);
+		canvas.height = Math.round(height * scale);
+		canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+		URL.revokeObjectURL(url);
+		const png = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+		if (!png)
+			throw new Error(_('the browser could not draw the picture'));
+		keep(png, name);
+	},
+
+	recognise(macs) {
+		callKnown(macs.join(',')).then((r) => {
+			if (r?.error)
+				throw new Error(r.error);
+			this.details(null);
+			this.seen.clear();
+			this.refresh();
+		}).catch((e) => this.status.textContent = _('Not saved: %s').format(e.message));
 	},
 
 	/* light text means a dark theme; checked each time, themes switch live */
@@ -189,6 +389,9 @@ return view.extend({
 		this.update(r);
 		this.status.textContent = _('%d online').format(r.online);
 		this.offline.textContent = '(%d)'.format(r.offline);
+		this.unknown = r.unknown || [];
+		this.mine.hidden = !this.unknown.length;
+		this.mine.textContent = _('All mine (%d)').format(this.unknown.length);
 		if (!this.infra)
 			return;
 		if (r.panel)
@@ -247,6 +450,8 @@ return view.extend({
 		/* the new dashes carry on where the old ones were */
 		this.canvas.firstElementChild.setCurrentTime(performance.now() / 1000);
 		old ? this.apply() : this.fit(0.6);
+		this.matches = this.collect();
+		this.mark();
 	},
 
 	/* details of a node; for a device also its name and picture */
@@ -275,6 +480,8 @@ return view.extend({
 			this.refresh();
 		}).catch((e) => this.card.append(text('div', _('Not saved: %s').format(e.message))));
 		this.card.append(name, kind, E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-save', 'click': save }, _('Save')));
+		if (node.hasAttribute('data-new'))
+			this.card.append(E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': () => this.recognise([ id.slice(2) ]) }, _('This is mine')));
 	},
 
 	apply() {
@@ -356,7 +563,7 @@ return view.extend({
 				if (was)
 					this.zoom(now / was, (to[0] + other[0]) / 2, (to[1] + other[1]) / 2);
 			}
-			else if (!this.pointer) {
+			else {
 				this.x += to[0] - from[0];
 				this.y += to[1] - from[1];
 				this.apply();

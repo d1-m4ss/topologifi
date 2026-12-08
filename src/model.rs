@@ -62,6 +62,9 @@ pub struct Link {
     pub speed_mbps: Option<u32>,
     /// A socket on the case (not a bridge, tunnel, radio or internal CPU link).
     pub physical: bool,
+    /// The fastest speed the other end of the cable offers; asked only about
+    /// slow links.
+    pub peer_mbps: Option<u32>,
 }
 
 /// A learned (not local) entry of a bridge forwarding table.

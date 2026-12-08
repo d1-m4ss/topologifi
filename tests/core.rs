@@ -21,6 +21,7 @@ fn link(name: &str, own: u8, master: Option<&str>, up: bool, speed: Option<u32>)
         up,
         speed_mbps: speed,
         physical: name.starts_with("lan") || name.starts_with("eth"),
+        peer_mbps: None,
     }
 }
 
@@ -97,8 +98,8 @@ fn wan_uplink_ports_radios_and_clients() {
     assert_eq!(router.link, "WAN · lan5 · PPPoE");
     assert_eq!(router.sub, ["192.168.1.1"]);
     assert_eq!(router.side, "1 GbE");
-    // lan2 has no cable, lan4 is an unused second WAN, radios go by frequency.
-    assert_eq!(ids(router), ["port-lan1", "radio-phy0-ap0", "radio-phy1-ap0"]);
+    // lan2 has no cable, lan4 is the configured backup WAN, radios go by frequency.
+    assert_eq!(ids(router), ["port-lan1", "port-lan4", "radio-phy0-ap0", "radio-phy1-ap0"]);
     assert_eq!(get(router, "port-lan1").sub, ["2.5 GbE"]);
     assert_eq!(ids(get(router, "port-lan1")), ["c-020000000001"]);
     assert_eq!(get(router, "radio-phy0-ap0").label, "2.4 GHz");
@@ -128,7 +129,7 @@ fn idle_ports_appear_on_request() {
     let t = build(&home(), &show("idle"));
     let router = get(&t.root, "router");
     assert!(get(router, "port-lan2").dimmed);
-    assert_eq!(get(router, "port-lan4").sub, ["wan2 (standby)"]);
+    assert_eq!(get(router, "port-lan4").sub, ["WAN · wan2", "not connected"]);
     assert!(router.find("port-lan5").is_none(), "the uplink is the line above the router");
 }
 
@@ -270,8 +271,8 @@ fn folding_hides_children_and_says_how_many() {
     let t = build(&home(), &o);
     let router = get(&t.root, "router");
     assert!(router.folded && router.children.is_empty());
-    assert_eq!(router.hidden, 3);
-    assert!(render(&home(), &o).svg.contains(">+3</text>"));
+    assert_eq!(router.hidden, 4);
+    assert!(render(&home(), &o).svg.contains(">+4</text>"));
 }
 
 #[test]
@@ -577,4 +578,100 @@ fn golden_picture() {
         std::fs::write(path, &svg).unwrap();
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), svg);
+}
+
+#[test]
+fn weak_wifi_is_flagged_even_without_signal_labels() {
+    let mut s = home();
+    s.radios[0].stations[0].signal_dbm = Some(-70);
+    assert_eq!(get(&build(&s, &Options::default()).root, "c-020000000002").warn, None);
+    s.radios[0].stations[0].signal_dbm = Some(-71);
+    let node = get(&build(&s, &show("signal")).root, "c-020000000002").clone();
+    assert_eq!(node.warn.as_deref(), Some("weak signal -71 dBm"));
+    assert!(!node.sub.iter().any(|l| l.contains("dBm")), "said once");
+    let svg = render(&s, &Options::default()).svg;
+    assert!(svg.contains("class=\"tp-warn\"") && svg.contains(">weak signal -71 dBm</text>"));
+}
+
+#[test]
+fn a_slow_cable_is_flagged_only_if_the_device_can_do_more() {
+    let warn = |speed: u32, peer: Option<u32>| {
+        let mut s = home();
+        s.links[1].speed_mbps = Some(speed);
+        s.links[1].peer_mbps = peer;
+        get(&build(&s, &Options::default()).root, "port-lan1").warn.clone()
+    };
+    assert_eq!(warn(100, Some(1000)).as_deref(), Some("device can do 1 GbE"));
+    assert_eq!(warn(10, Some(2500)).as_deref(), Some("device can do 2.5 GbE"));
+    assert_eq!(warn(10, Some(100)), None);
+    assert_eq!(warn(100, None), None);
+    assert_eq!(warn(1000, Some(2500)), None);
+}
+
+#[test]
+fn the_backup_wan_is_drawn_only_if_configured() {
+    let mut s = home();
+    s.links[3].up = true;
+    assert_eq!(get(&build(&s, &Options::default()).root, "port-lan4").sub, ["WAN · wan2", "standby"]);
+    s.interfaces.pop();
+    s.links[3].up = false;
+    assert!(build(&s, &Options::default()).root.find("port-lan4").is_none());
+}
+
+#[test]
+fn new_devices_are_those_nobody_has_recognised() {
+    let mut s = home();
+    s.fdb.push(learned(3, "phy0-ap0"));
+    s.radios[1].stations.push(Station { mac: mac(3), signal_dbm: Some(-40), tx_rate: None, via: None });
+    let t = build(&s, &show("new"));
+    assert_eq!(t.unknown, ["020000000003"]);
+    assert!(get(&t.root, "c-020000000003").unknown && !get(&t.root, "c-020000000002").unknown);
+    assert!(render(&s, &show("new")).svg.contains("data-new=\"1\""));
+    assert!(build(&s, &Options::default()).unknown.is_empty());
+    assert!(!render(&s, &Options::default()).svg.contains("data-new"));
+    s.aliases = vec![Alias { mac: mac(3), name: String::new(), icon: String::new() }];
+    assert!(build(&s, &show("new")).unknown.is_empty());
+}
+
+#[test]
+fn the_fastest_offered_speed() {
+    use topologifi::ethtool::fastest;
+    assert_eq!(fastest(&[]), None);
+    assert_eq!(fastest(&[0b1111]), Some(100));
+    assert_eq!(fastest(&[0b10_1111]), Some(1000));
+    assert_eq!(fastest(&[1 << 12 | 0b10_1111]), Some(10000));
+    assert_eq!(fastest(&[0b10_1111, 1 << 15]), Some(2500));
+    assert_eq!(fastest(&[0, 1 << 16]), Some(5000));
+}
+
+#[test]
+fn a_slow_socket_of_the_router_is_not_a_bad_cable() {
+    use topologifi::ethtool::both;
+    let (fast, gigabit) = (&[0b1111], &[0b10_1111]);
+    assert_eq!(both(fast, gigabit), Some(100));
+    assert_eq!(both(gigabit, fast), Some(100));
+    assert_eq!(both(gigabit, gigabit), Some(1000));
+    assert_eq!(both(gigabit, &[0]), None);
+}
+
+#[test]
+fn all_mine_covers_only_what_is_on_the_screen() {
+    let mut s = home();
+    s.hosts.clear();
+    let shown = |s: &Snapshot, o: &str| build(s, &show(o)).unknown;
+    assert_eq!(shown(&s, "new"), ["020000000001", "020000000002"]);
+    let mut folded = show("new");
+    folded.folded.insert("port-lan1".into());
+    assert_eq!(build(&s, &folded).unknown, ["020000000002"]);
+    assert!(shown(&s, "new,infra").is_empty());
+    // Seen in a lease only: off the map until offline devices are asked for.
+    s.leases.push(Lease { mac: mac(9), address: "192.168.1.99".parse().unwrap(), name: "gone".into() });
+    assert!(!shown(&s, "new").contains(&"020000000009".to_string()));
+    assert!(shown(&s, "new,offline").contains(&"020000000009".to_string()));
+}
+
+#[test]
+fn a_disabled_interface_is_no_backup_uplink() {
+    let config = "config interface 'wan2'\n\toption device 'lan4'\n\toption proto 'dhcp'\n\toption disabled '1'\n";
+    assert!(topologifi::collect::interfaces(&uci::parse(config)).is_empty());
 }

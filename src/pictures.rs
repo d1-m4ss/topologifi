@@ -9,9 +9,9 @@ pub fn is_outline(icon: Icon) -> bool {
 }
 
 /// What the owner may pick for a device.
-pub const CHOICES: [Icon; 15] = [
-    Icon::Computer, Icon::Laptop, Icon::Phone, Icon::Tablet, Icon::Reader, Icon::Screen, Icon::Server, Icon::Camera,
-    Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Printer, Icon::Router, Icon::Device,
+pub const CHOICES: [Icon; 16] = [
+    Icon::Computer, Icon::Laptop, Icon::Phone, Icon::Iphone, Icon::Tablet, Icon::Reader, Icon::Screen, Icon::Server,
+    Icon::Camera, Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Printer, Icon::Router, Icon::Device,
 ];
 
 /// "phone" -> the phone picture.
@@ -45,15 +45,21 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
         ),
         Icon::Computer => (
             "tpi-computer",
-            "<rect x=\"1\" y=\"9\" width=\"34\" height=\"25\" rx=\"2\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".7\"/><path fill=\"url(#tpg-screen)\" d=\"M3 11h30v20H3z\"/><path fill=\"url(#tpg-metal)\" d=\"M15 34h6l1 5h5v2H9v-2h5z\"/><rect x=\"37\" y=\"7\" width=\"10\" height=\"34\" rx=\"1.500\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".7\"/><path stroke=\"#9ca3af\" d=\"M39 12h6M39 15h6\"/><circle cx=\"42\" cy=\"35\" r=\"1.500\" fill=\"#38bdf8\"/>",
+            "<g transform=\"translate(0 10.1) scale(.381)\"><rect width=\"86\" height=\"58\" rx=\"4\" fill=\"#111318\" stroke=\"#8b95a5\" stroke-width=\"1.500\"/><path fill=\"#2563eb\" d=\"M4 4h78v50H4z\"/><path fill=\"#38bdf8\" d=\"M4 54V38C28 16 50 44 82 20v34z\"/><path fill=\"#8b95a5\" d=\"M36 58h14l3 16H33z\"/><rect x=\"26\" y=\"74\" width=\"34\" height=\"5\" rx=\"2.500\" fill=\"#cbd2dc\"/><rect x=\"94\" y=\"-6\" width=\"32\" height=\"85\" rx=\"4\" fill=\"#2b2f37\" stroke=\"#8b95a5\" stroke-width=\"1.500\"/><g fill=\"#4b5260\"><rect x=\"99\" y=\"1\" width=\"22\" height=\"4\" rx=\"2\"/><rect x=\"99\" y=\"8\" width=\"22\" height=\"4\" rx=\"2\"/></g><circle cx=\"110\" cy=\"22\" r=\"4\" fill=\"#38bdf8\"/><path stroke=\"#4b5260\" stroke-width=\"2\" d=\"M100 56h20M100 62h20M100 68h20\"/></g>",
         ),
         Icon::Laptop => (
             "tpi-laptop",
-            "<rect x=\"7\" y=\"9\" width=\"34\" height=\"25\" rx=\"2.500\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".7\"/><path fill=\"url(#tpg-wall)\" d=\"M9 11h30v21H9z\"/><path fill=\"#111827\" d=\"M20 11h8v2h-8z\"/><path fill=\"url(#tpg-metal)\" d=\"M2 34h44v2a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z\"/><path fill=\"#6b7280\" d=\"M19 34h10v1.500H19z\"/>",
+            "<g transform=\"translate(0 9.6) scale(.436)\"><rect x=\"12\" y=\"0\" width=\"86\" height=\"56\" rx=\"5\" fill=\"#111318\" stroke=\"#cbd2dc\" stroke-width=\"1.500\"/><path fill=\"#4f46e5\" d=\"M16 4h78v48H16z\"/><path fill=\"#c084fc\" d=\"M16 52V34C40 14 62 42 94 18v34z\"/><rect x=\"47\" y=\"4\" width=\"16\" height=\"4\" rx=\"2\" fill=\"#111318\"/><path fill=\"#cbd2dc\" d=\"M0 59h110l-5 7H5z\"/><rect x=\"44\" y=\"59\" width=\"22\" height=\"3\" rx=\"1.500\" fill=\"#8b95a5\"/></g>",
         ),
+        // A phone seen from the front, with a hole for the camera.
         Icon::Phone => (
             "tpi-phone",
-            "<rect x=\"12\" y=\"1\" width=\"24\" height=\"46\" rx=\"5.500\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".9\"/><rect x=\"14\" y=\"3\" width=\"20\" height=\"42\" rx=\"4\" fill=\"url(#tpg-wall)\"/><rect x=\"20\" y=\"5\" width=\"8\" height=\"2.800\" rx=\"1.400\" fill=\"#0b0f19\"/><path stroke=\"#fff\" stroke-width=\"1.200\" stroke-linecap=\"round\" d=\"M20 42h8\"/>",
+            "<g transform=\"translate(13.2 1) scale(.469)\"><rect width=\"46\" height=\"98\" rx=\"5\" fill=\"#b9b4e8\" stroke=\"#d9d6f6\" stroke-width=\"1.500\"/><rect x=\"3\" y=\"3\" width=\"40\" height=\"92\" rx=\"3\" fill=\"#6d63c9\"/><path fill=\"#9a8fe6\" d=\"M3 70C16 40 30 66 43 28v64q0 3-3 3H6q-3 0-3-3z\"/><path fill=\"#c3b5f5\" d=\"M3 84C18 62 28 88 43 58v34q0 3-3 3H6q-3 0-3-3z\"/><circle cx=\"23\" cy=\"10\" r=\"2.500\" fill=\"#16181d\"/></g>",
+        ),
+        // Seen from the back: three lenses on a raised plate.
+        Icon::Iphone => (
+            "tpi-iphone",
+            "<g transform=\"translate(12.75 1) scale(.469)\"><rect width=\"48\" height=\"98\" rx=\"11\" fill=\"#7a2f3a\" stroke=\"#b56a74\" stroke-width=\"1.500\"/><rect x=\"4\" y=\"5\" width=\"40\" height=\"30\" rx=\"8\" fill=\"#8f3b47\"/><g fill=\"#16181d\" stroke=\"#c98d95\" stroke-width=\"1.500\"><circle cx=\"14\" cy=\"13\" r=\"6\"/><circle cx=\"14\" cy=\"27\" r=\"6\"/><circle cx=\"29\" cy=\"20\" r=\"6\"/></g><g fill=\"#3b5a8a\"><circle cx=\"14\" cy=\"13\" r=\"2\"/><circle cx=\"14\" cy=\"27\" r=\"2\"/><circle cx=\"29\" cy=\"20\" r=\"2\"/></g><circle cx=\"38\" cy=\"11\" r=\"2\" fill=\"#f5d9a8\"/></g>",
         ),
         Icon::Tablet => (
             "tpi-tablet",

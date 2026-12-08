@@ -70,7 +70,7 @@ pub fn name_lines(name: &str) -> Vec<String> {
 
 /// Lines of text below the picture of a node.
 pub fn text_rows(node: &Node) -> u32 {
-    (name_lines(&node.label).len() + node.sub.len()) as u32
+    (name_lines(&node.label).len() + node.sub.len() + usize::from(node.warn.is_some())) as u32
 }
 
 /// From the edge of a picture to the button and on to the edge of the child's.
@@ -203,11 +203,24 @@ fn nodes(out: &mut String, p: &Placed) {
     if let Some((name, kind)) = &n.alias {
         let _ = write!(out, " data-name=\"{}\" data-kind=\"{}\"", escape(name), escape(kind));
     }
+    if n.unknown {
+        out.push_str(" data-new=\"1\"");
+    }
     out.push('>');
     if !n.tooltip.is_empty() {
         let _ = write!(out, "<title>{}</title>", escape(&n.tooltip));
     }
     icon(out, p);
+    if n.unknown {
+        let (x, y) = (p.x + 14, p.y);
+        let _ = write!(
+            out,
+            "<rect class=\"tp-new\" x=\"{x}\" y=\"{y}\" width=\"30\" height=\"15\" rx=\"7.5\"/>\
+             <text class=\"tp-new-text\" x=\"{}\" y=\"{}\">new</text>",
+            x + 15,
+            y + 11,
+        );
+    }
     let mut y = p.y + ICON + 18;
     for line in name_lines(&n.label) {
         let _ = write!(out, "<text class=\"tp-label\" x=\"{}\" y=\"{y}\">{}</text>", p.x, escape(&line));
@@ -216,6 +229,9 @@ fn nodes(out: &mut String, p: &Placed) {
     for sub in &n.sub {
         let _ = write!(out, "<text class=\"tp-sub\" x=\"{}\" y=\"{y}\">{}</text>", p.x, escape(&shorten(sub, SUB_LIMIT)));
         y += LINE;
+    }
+    if let Some(warn) = &n.warn {
+        let _ = write!(out, "<text class=\"tp-warn\" x=\"{}\" y=\"{y}\">{}</text>", p.x, escape(&shorten(warn, SUB_LIMIT)));
     }
     out.push_str("</g>");
     for c in &p.children {
