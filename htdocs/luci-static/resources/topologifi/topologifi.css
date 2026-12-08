@@ -1,0 +1,86 @@
+/* Text and outline icons use currentColor so that light and dark themes both work. */
+/* Our own backdrop: a theme's wallpaper must not show through the picture. The
+   page picks light or dark from the colour of the theme's text. */
+.tp-layout { display: flex; gap: 12px; align-items: flex-start; --tp-bg: #fff; --tp-traffic: #0891b2; }
+.tp-layout.tp-dark { --tp-bg: #1d2026; --tp-traffic: #5ff4ff; }
+.tp-panel, .tp-view { background: var(--tp-bg); border: 1px solid rgba(128, 128, 128, .3); border-radius: 8px; }
+.tp-panel { flex: 0 0 180px; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+.tp-panel details { border-bottom: 1px solid rgba(128, 128, 128, .3); padding-bottom: 8px; }
+.tp-panel summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.tp-panel label { display: flex; gap: 8px; align-items: center; margin: 0; padding: 3px 0; cursor: pointer; }
+.tp-panel label input { margin: 0; flex: none; }
+.tp-panel label em { margin-left: auto; opacity: .65; font-style: normal; }
+.tp-panel .tp-switch { font-weight: 600; }
+.tp-status { opacity: .65; }
+.tp-row { display: flex; justify-content: space-between; align-items: center; }
+.tp-choice { display: flex; gap: 2px; }
+.tp-choice .btn { margin: 0; padding: 0 8px; min-width: 32px; opacity: .6; }
+.tp-choice .btn.tp-on { opacity: 1; box-shadow: inset 0 -2px #3b82f6; }
+.tp-panel > .tp-choice .btn { flex: 1; font-size: 12px; padding: 0 2px; }
+.tp-events { font-size: 11px; opacity: .8; white-space: pre-wrap; }
+.tp-infra-only { display: none; }
+.tp-infra .tp-infra-only { display: block; }
+.tp-infra .tp-clients { display: none; }
+.tp-collapsed .tp-panel { display: none; }
+
+.tp-frame { position: relative; flex: 1; min-width: 0; }
+.tp-view {
+	position: relative;
+	height: calc(100vh - 220px);
+	min-height: 420px;
+	overflow: hidden;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.tp-view:active { cursor: grabbing; }
+.tp-dragging .tp-canvas { will-change: transform; }
+.tp-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.tp-tools { position: absolute; left: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.tp-tools .btn { width: 32px; height: 32px; padding: 0; margin: 0; }
+
+.tp-card {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	width: 220px;
+	padding: 10px 12px;
+	border: 1px solid rgba(128, 128, 128, .4);
+	border-radius: 8px;
+	background: var(--tp-bg);
+	overflow-wrap: anywhere;
+}
+.tp-card[hidden] { display: none; }
+.tp-card .tp-title { font-weight: 600; padding-right: 24px; }
+.tp-card input, .tp-card select { width: 100%; margin: 6px 0 0; min-width: 0; }
+.tp-card .btn { margin-top: 8px; }
+.tp-card .tp-close { position: absolute; top: 4px; right: 4px; margin: 0; padding: 0 8px; }
+
+.tp-ports text { fill: currentColor; text-anchor: middle; font-size: 10px; }
+.tp-ports .tp-sub { opacity: .65; }
+
+.tp-svg { display: block; max-width: none; overflow: visible; }
+.tp-svg text { fill: currentColor; stroke: none; text-anchor: middle; font-size: 12px; }
+.tp-svg .tp-label { font-size: 13px; font-weight: 600; }
+.tp-svg .tp-sub { opacity: .65; }
+.tp-svg .tp-link { opacity: .75; }
+.tp-svg .tp-line { fill: none; stroke: #3b82f6; stroke-width: 1.5; opacity: .6; }
+.tp-svg .tp-glow { fill: none; stroke: var(--tp-traffic); stroke-width: 8; stroke-linecap: round; opacity: .22; }
+.tp-svg .tp-flow { fill: none; stroke: var(--tp-traffic); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 4 12; }
+.tp-svg .tp-icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tp-svg .tp-dim { opacity: .45; }
+.tp-svg .tp-fold { cursor: pointer; }
+.tp-svg .tp-fold circle { fill: #3b82f6; }
+.tp-svg .tp-fold text { fill: #fff; font-weight: 700; }
+
+@media (max-width: 800px) {
+	.tp-tools { flex-direction: row; }
+	.tp-layout { flex-direction: column; align-items: stretch; }
+	.tp-panel { flex: none; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+}
+
+/* themes paint a card behind every svg, one of them with an id and !important */
+#view .tp-layout .tp-canvas > svg,
+#view .tp-layout svg.tp-ports { background: none !important; border: 0; }
+.tp-layout .tp-choice button { white-space: nowrap; min-width: max-content; }

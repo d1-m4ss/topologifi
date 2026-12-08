@@ -1,0 +1,85 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: test and build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test and lint
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/tmp/target rust:alpine sh -c \
+            'cargo test --locked && rustup component add clippy && cargo clippy --locked --all-targets -- -D warnings'
+      - name: Build
+        run: sh tools/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: topologifi
+          path: dist/topologifi
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: topologifi
+          path: dist
+      - name: Packages for installing by hand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)" = "$GITHUB_REF_NAME" ] || { echo "tag and version differ"; exit 1; }
+          mkdir -p out assets
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/bin-in:ro" -v "$PWD/out:/out" alpine:3.25 \
+            sh /src/tools/build-feed.sh /bin-in/topologifi /out
+          # the file names are the same for every architecture
+          for dir in out/apk/*; do
+            for apk in "$dir"/*.apk; do cp "$apk" "assets/$(basename "$apk" .apk)_${dir##*/}.apk"; done
+          done
+          gh release create "$GITHUB_REF_NAME" assets/*.apk --generate-notes
+
+  feed:
+    name: publish the apk feed (GitHub Pages)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: topologifi
+          path: dist
+      - name: Build and sign the packages
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          [ -n "$APK_SIGN_KEY" ] || { echo "the secret APK_SIGN_KEY is not set"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/key" site
+          trap 'rm -rf "$RUNNER_TEMP/key"' EXIT
+          printf '%s\n' "$APK_SIGN_KEY" > "$RUNNER_TEMP/key/key.pem"
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/bin-in:ro" -v "$RUNNER_TEMP/key:/key:ro" -v "$PWD/site:/out" \
+            alpine:3.25 sh /src/tools/build-feed.sh /bin-in/topologifi /out /key/key.pem
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

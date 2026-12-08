@@ -1,0 +1,3 @@
+/www/luci-static/resources/topologifi/devices/
+/etc/apk/keys/topologifi.pem
+/etc/apk/repositories.d/customfeeds.list

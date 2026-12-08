@@ -1,0 +1,21 @@
+[package]
+name = "topologifi"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["d1-m4ss"]
+repository = "https://github.com/d1-m4ss/topologifi"
+description = "Network topology backend for LuCI: collects router state and renders it as SVG"
+
+[dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

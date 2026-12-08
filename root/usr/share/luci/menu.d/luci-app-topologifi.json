@@ -1,0 +1,13 @@
+{
+	"admin/status/topologifi": {
+		"title": "Topology",
+		"order": 8,
+		"action": {
+			"type": "view",
+			"path": "topologifi"
+		},
+		"depends": {
+			"acl": [ "luci-app-topologifi" ]
+		}
+	}
+}

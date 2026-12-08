@@ -1,0 +1,172 @@
+# 🌐 Topologifi
+
+**A live network map for OpenWrt: internet → router → ports and Wi-Fi → every device, with internet traffic moving
+along the lines. A LuCI page for ARM64 (aarch64) routers.**
+
+[Русская версия](README.ru.md)
+
+[✨ Features](#-features) · [📸 Screenshots](#-screenshots) · [✅ Requirements](#-requirements) ·
+[🚀 Install](#install) · [🔄 Update](#update) · [🗑️ Uninstall](#uninstall) · [🖱️ Using it](#️-using-it) ·
+[🔒 Privacy](#-privacy-and-security) · [🔧 How it works](#-how-it-works)
+
+![The map of an invented home network: traffic flows from the internet through the router to the busy devices](docs/topology.svg)
+
+The pictures on this page show an invented network.
+
+## ✨ Features
+
+| | |
+|---|---|
+| 🗺️ **The whole network at a glance** | internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right; drag, zoom, fold any branch |
+| 🚦 **Live internet traffic** | who is using the connection right now, with moving lines and rates per device, port and uplink |
+| 🧰 **Infrastructure view** | only ports and radios with device counts, a port panel with link speeds, link up/down history |
+| 🏷️ **Labels and filters** | signal, SSID, channel, Wi-Fi rate, wired speed, offline devices, unused ports |
+| 🖼️ **Devices you can recognise** | pictures picked from the host name; rename a device, change its picture or use your own photo |
+| 🔐 **VPN and containers** | Tailscale and WireGuard peers, Docker containers |
+| 🪶 **Light** | no daemon: it runs only while the page is open; a 0.7 MB static binary, one picture in about 40 ms on a GL-MT6000 |
+| 🌓 **Light and dark** | follows the LuCI theme |
+
+## 📸 Screenshots
+
+**Topology**, dark theme:
+
+![Topology view in LuCI](docs/screenshots/topology.png)
+
+**Infrastructure**, light theme:
+
+![Infrastructure view in LuCI](docs/screenshots/infrastructure.png)
+
+## ✅ Requirements
+
+- OpenWrt **25.12 or newer** (packages are `apk`), with LuCI.
+- An **ARM64 (aarch64)** router.
+- Tested on a GL.iNet GL-MT6000 (Flint 2). Reports from other routers are welcome.
+
+## 🚀 Install, update, uninstall
+
+All commands run **on the router** (`ssh root@192.168.1.1`).
+
+### Install
+
+```sh
+wget -qO /tmp/get.sh https://raw.githubusercontent.com/d1-m4ss/topologifi/main/get.sh && sh /tmp/get.sh
+```
+
+It adds the project's signed package feed to the router (once) and installs `luci-app-topologifi`.
+Then open **Status → Topology** (log in again if the entry is missing).
+
+<details>
+<summary><b>The same by hand</b></summary>
+
+```sh
+wget -O /etc/apk/keys/topologifi.pem https://d1-m4ss.github.io/topologifi/topologifi.pem
+```
+
+```sh
+. /etc/openwrt_release; echo "https://d1-m4ss.github.io/topologifi/apk/$DISTRIB_ARCH/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
+```
+
+```sh
+apk update && apk add luci-app-topologifi
+```
+
+</details>
+
+### Update
+
+```sh
+apk update && apk upgrade luci-app-topologifi
+```
+
+Or **System → Software** in LuCI. Your device names and pictures are kept.
+
+### Uninstall
+
+```sh
+apk del luci-app-topologifi
+```
+
+The names you gave to devices stay in `/etc/config/topologifi`. To forget the feed as well, delete
+`/etc/apk/keys/topologifi.pem` and the `topologifi` line in `/etc/apk/repositories.d/customfeeds.list`.
+
+**After a firmware upgrade** the package is gone, as any package you added yourself: run
+`apk update && apk add luci-app-topologifi` again. The feed, its key, device names and your pictures are kept.
+Attended Sysupgrade (`owut`) builds images from official packages only, so leave this one out of the request.
+
+## 🖱️ Using it
+
+- **Drag** to move, **wheel or pinch** to zoom, click the blue dot to **fold** a branch.
+- Click a device for its details; there you can **rename** it or change its picture.
+- Tick **Show internet traffic** to see who is online right now.
+
+### Optional extras
+
+| For | You need |
+|---|---|
+| vendor names for unnamed devices | `apk add arp-scan-database` (1.4 MB) |
+| real names of managed switches and access points | `apk add lldpd` (a background daemon) |
+| traffic per device | connection tracking accounting, on by default in OpenWrt |
+| your provider's name instead of "Internet" | tick **Provider name** (see [privacy](#-privacy-and-security)) |
+
+### Your own pictures
+
+Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/devices/` on the router:
+
+- `<name>.png`: the name shown under the picture (your own one if you renamed the device) in lower case, anything
+  else turned into `-` (`John's iPhone` → `john-s-iphone.png`);
+- `<mac>.png`: twelve lower-case hex digits, for one particular device;
+- `router.png`, `internet.png`: the router and the provider.
+
+### Reading the map
+
+| You see | It means |
+|---|---|
+| Switch, N devices | several MAC addresses behind one socket: a switch, access point or hypervisor |
+| Unknown port | the device answers, but the bridge no longer remembers its port |
+| Offline | known from static leases or DHCP, not seen now |
+| a port with no devices | the link is up, nothing has sent anything recently (a sleeping PC) |
+| +N after an address | the device has N more IPv4 addresses (hover to see them) |
+
+Devices sharing one static name (phones with random MAC addresses) are drawn once.
+
+## 🔒 Privacy and security
+
+- Nothing leaves the router, with one exception you have to tick: **Provider name** asks Cloudflare and Team Cymru
+  over DNS which network your public address belongs to, normally once a day (and again after a reboot or a failed
+  try).
+- The page needs your LuCI login. Device names from the network are treated as untrusted text.
+- It reads netlink, sysfs, `/tmp/dhcp.leases` and `/etc/config`. It writes to flash only `/etc/config/topologifi`
+  (when you rename a device) and `/etc/topologifi.provider` (when the provider name changes).
+
+## 🔧 How it works
+
+A small Rust program (an rpcd plugin) reads the state of the router, builds the tree and draws it as SVG. The page in
+the browser only shows, moves and zooms that picture, and asks for a fresh one every 5 seconds while its tab is
+visible. Close the tab and nothing is left running.
+
+## 🛠️ For maintainers
+
+Docker on an arm64 host is all that is needed.
+
+```sh
+sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk
+sh tools/vm-test.sh      # end-to-end test in an OpenWrt container
+sh tools/vm-faults.sh    # booting container: cable, network restart, reboot
+sh tools/vm-feed.sh      # package feed: install, update, remove, foreign signature
+```
+
+Unit tests: `cargo test`. Screenshots use the invented network of `examples/demo.rs`.
+
+**Releasing.** Set the version in `Cargo.toml`, commit, push a tag `v<version>`. CI tests, builds, creates the
+GitHub release and publishes the signed feed to GitHub Pages. It needs, once: the secret `APK_SIGN_KEY` (an ECDSA
+P-256 private key, `openssl ecparam -name prime256v1 -genkey -noout`; keep a copy, routers trust its public half),
+Pages with source "GitHub Actions", and tags `v*` allowed to deploy to the `github-pages` environment.
+
+## 💡 Inspiration
+
+The idea comes from the topology view of UniFi OS. Topologifi is written from scratch and is not affiliated with or
+endorsed by Ubiquiti; UniFi is a trademark of Ubiquiti Inc.
+
+## 📄 License
+
+[Apache-2.0](LICENSE). © 2026 d1-m4ss.

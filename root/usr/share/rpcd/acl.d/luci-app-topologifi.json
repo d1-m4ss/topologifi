@@ -1,0 +1,15 @@
+{
+	"luci-app-topologifi": {
+		"description": "Grant access to the network topology",
+		"read": {
+			"ubus": {
+				"topologifi": [ "render" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"topologifi": [ "alias" ]
+			}
+		}
+	}
+}

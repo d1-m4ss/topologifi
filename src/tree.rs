@@ -1,0 +1,851 @@
+//! Turns a [`Snapshot`] into the tree that is drawn:
+//! internet -> (LAN gateway) -> router -> ports and radios -> clients.
+
+use crate::layout::ROWS;
+use crate::model::{format_mac, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
+use crate::pictures;
+use crate::net::{self, Sides};
+use crate::traffic::{rate_name, Rate};
+use std::collections::{BTreeMap, HashSet};
+use std::net::IpAddr;
+
+#[derive(Default, Clone, Debug)]
+pub struct Options {
+    /// Ids of nodes whose children are hidden.
+    pub folded: HashSet<String>,
+    pub offline: bool,
+    /// Ports without a cable.
+    pub idle: bool,
+    pub signal: bool,
+    pub ssid: bool,
+    pub channel: bool,
+    /// Wi-Fi link rate under wireless clients.
+    pub wifi: bool,
+    /// Port speed under wired clients.
+    pub wired: bool,
+    /// Internet traffic on the lines and under the devices.
+    pub traffic: bool,
+    /// Only the network itself: sockets, radios, switches.
+    pub infra: bool,
+    /// VPN peers and containers.
+    pub vpn: bool,
+    pub provider: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Icon {
+    Internet,
+    Router,
+    Port,
+    Wifi,
+    Switch,
+    Computer,
+    Laptop,
+    Phone,
+    Tablet,
+    Reader,
+    Screen,
+    Server,
+    Camera,
+    Plug,
+    Speaker,
+    Watch,
+    Console,
+    Printer,
+    Device,
+    Offline,
+    Vpn,
+    Containers,
+}
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub id: String,
+    pub icon: Icon,
+    pub label: String,
+    /// Lines under the label.
+    pub sub: Vec<String>,
+    /// Shown on hover.
+    pub tooltip: String,
+    /// Text on the line to the parent.
+    pub link: String,
+    /// Written under the line to the parent: the speed of the uplink.
+    pub side: String,
+    /// Internet traffic through this node, bits per second down and up.
+    pub rate: Option<Rate>,
+    /// Name and picture the owner gave, for the edit form.
+    pub alias: Option<(String, String)>,
+    /// File of the owner's own picture, used instead of the drawing.
+    pub picture: Option<String>,
+    pub dimmed: bool,
+    /// Children are laid out as a compact grid with one common line.
+    pub grid: bool,
+    pub folded: bool,
+    /// Number of hidden children of a folded node.
+    pub hidden: usize,
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    fn new(id: impl Into<String>, icon: Icon, label: impl Into<String>) -> Node {
+        Node {
+            id: id.into(),
+            icon,
+            label: label.into(),
+            sub: Vec::new(),
+            tooltip: String::new(),
+            link: String::new(),
+            side: String::new(),
+            rate: None,
+            alias: None,
+            picture: None,
+            dimmed: false,
+            grid: false,
+            folded: false,
+            hidden: 0,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Node> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.children.iter().find_map(|c| c.find(id))
+    }
+}
+
+pub struct Tree {
+    pub root: Node,
+    pub online: usize,
+    pub offline: usize,
+    pub sockets: Vec<Socket>,
+}
+
+/// A socket on the case, for the port panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Socket {
+    pub name: String,
+    pub up: bool,
+    pub speed_mbps: Option<u32>,
+    pub wan: bool,
+}
+
+struct Client<'a> {
+    mac: Mac,
+    name: Option<String>,
+    addresses: Vec<IpAddr>,
+    /// Bridge port the MAC was learned on.
+    port: Option<String>,
+    radio: Option<(&'a Radio, &'a Station)>,
+    online: bool,
+    vendor: Option<&'a str>,
+    /// Picture chosen by the owner.
+    kind: Option<Icon>,
+    rate: Option<Rate>,
+    alias: Option<(String, String)>,
+}
+
+fn usable(mac: &Mac) -> bool {
+    mac[0] & 1 == 0 && *mac != [0; 6]
+}
+
+pub fn speed_name(mbps: u32) -> String {
+    match mbps {
+        2500 => "2.5 GbE".into(),
+        5000 => "5 GbE".into(),
+        1000 => "1 GbE".into(),
+        10000 => "10 GbE".into(),
+        100 => "100 Mbit/s".into(),
+        10 => "10 Mbit/s".into(),
+        other => format!("{other} Mbit/s"),
+    }
+}
+
+pub fn band(frequency_mhz: u32) -> &'static str {
+    match frequency_mhz {
+        0 => "Wi-Fi",
+        1..=2999 => "2.4 GHz",
+        3000..=5949 => "5 GHz",
+        _ => "6 GHz",
+    }
+}
+
+pub fn channel(frequency_mhz: u32) -> Option<u32> {
+    match frequency_mhz {
+        2484 => Some(14),
+        2412..=2472 => Some((frequency_mhz - 2407) / 5),
+        5000..=5949 => Some((frequency_mhz - 5000) / 5),
+        5950..=7125 => Some((frequency_mhz - 5950) / 5),
+        _ => None,
+    }
+}
+
+/// A picture from the host name; `addresses` is the number of IPv4 addresses.
+fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
+    let n = name.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    // Short words only count whole: "ipc-1234" is an IP camera, not a PC.
+    let word = |list: &[&str]| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| list.contains(&w));
+    // "m3pro", "m2max": Apple laptops named after their chip.
+    let chip = n.starts_with('m') && n.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) && (n.ends_with("pro") || n.ends_with("max"));
+    if has(&["watch"]) {
+        Icon::Watch
+    } else if has(&["ipad", "tablet", "galaxy-tab"]) {
+        Icon::Tablet
+    } else if has(&["kindle", "kobo", "pocketbook"]) {
+        Icon::Reader
+    } else if has(&["homepod", "sonos", "speaker", "alexa", "nest-audio"]) || word(&["echo"]) {
+        Icon::Speaker
+    } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
+        Icon::Phone
+    } else if has(&["tv", "chromecast", "shield", "roku", "kodi"]) {
+        Icon::Screen
+    } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
+        Icon::Camera
+    } else if has(&["tasmota", "shelly", "sonoff", "smartplug", "esp32", "esp8266", "espressif", "tuya"]) || word(&["plug", "esp"]) {
+        Icon::Plug
+    } else if has(&["playstation", "xbox", "nintendo", "steamdeck"]) || word(&["ps4", "ps5"]) {
+        Icon::Console
+    } else if has(&["printer", "laserjet", "epson"]) {
+        Icon::Printer
+    } else if chip || has(&["macbook", "laptop", "thinkpad", "notebook"]) || n.ends_with("air") {
+        Icon::Laptop
+    } else if word(&["pc"]) || has(&["mac", "desktop"]) {
+        Icon::Computer
+    // A wired host with a handful of addresses runs containers or VMs.
+    } else if has(&["nas", "server", "synology", "unraid", "truenas", "proxmox", "qnap", "raspberry"]) || (!wireless && addresses > 3) {
+        Icon::Server
+    } else if wireless {
+        Icon::Device
+    } else {
+        Icon::Computer
+    }
+}
+
+/// Everything known about each MAC of the home network.
+fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
+    let lan = &sides.lan;
+    // The router itself, and hosts seen on the upstream side (a WAN VLAN of the
+    // LAN bridge shares its forwarding table).
+    let mut own: HashSet<Mac> = s.links.iter().filter_map(|l| l.mac).collect();
+    for i in s.interfaces.iter().filter(|i| net::upstream(i)) {
+        own.extend(s.neighbours.iter().filter(|n| n.device == i.device).map(|n| n.mac));
+    }
+    let mut found: BTreeMap<Mac, Client> = BTreeMap::new();
+    fn entry<'m, 'a>(map: &'m mut BTreeMap<Mac, Client<'a>>, mac: Mac) -> &'m mut Client<'a> {
+        map.entry(mac).or_insert(Client {
+            mac,
+            name: None,
+            addresses: Vec::new(),
+            port: None,
+            radio: None,
+            online: false,
+            vendor: None,
+            kind: None,
+            rate: None,
+            alias: None,
+        })
+    }
+
+    for radio in &s.radios {
+        for station in &radio.stations {
+            if usable(&station.mac) && !own.contains(&station.mac) {
+                let c = entry(&mut found, station.mac);
+                c.radio = Some((radio, station));
+                c.port = Some(radio.ifname.clone());
+                c.online = true;
+            }
+        }
+    }
+    for e in &s.fdb {
+        if usable(&e.mac)
+            && !own.contains(&e.mac)
+            && lan.contains(e.bridge.as_str())
+            && !sides.wan_ports.contains(e.port.as_str())
+        {
+            let c = entry(&mut found, e.mac);
+            c.online = true;
+            if c.radio.is_none() {
+                c.port = Some(e.port.clone());
+            }
+        }
+    }
+    for n in &s.neighbours {
+        if usable(&n.mac) && !own.contains(&n.mac) && lan.contains(n.device.as_str()) {
+            let c = entry(&mut found, n.mac);
+            c.online |= n.fresh;
+            if c.port.is_none() && sides.routed.contains(n.device.as_str()) {
+                c.port = Some(n.device.clone());
+            }
+            if !c.addresses.contains(&n.address) {
+                c.addresses.push(n.address);
+            }
+        }
+    }
+
+    // The configured and leased addresses go first: a host may have many more.
+    let mut preferred: BTreeMap<Mac, IpAddr> = BTreeMap::new();
+    for lease in &s.leases {
+        if usable(&lease.mac) && !own.contains(&lease.mac) {
+            let c = entry(&mut found, lease.mac);
+            if !lease.name.is_empty() && lease.name != "*" {
+                c.name = Some(lease.name.clone());
+            }
+            preferred.insert(lease.mac, lease.address);
+        }
+    }
+    for host in &s.hosts {
+        for mac in host.macs.iter().filter(|m| usable(m) && !own.contains(*m)) {
+            let c = entry(&mut found, *mac);
+            if !host.name.is_empty() {
+                c.name = Some(host.name.clone());
+            }
+            if let Some(a) = host.address {
+                preferred.insert(*mac, a);
+            }
+        }
+    }
+    for a in &s.aliases {
+        if let Some(c) = found.get_mut(&a.mac) {
+            c.kind = pictures::by_name(&a.icon);
+            c.alias = Some((a.name.clone(), a.icon.clone()));
+        }
+    }
+    for c in found.values_mut() {
+        c.vendor = s.vendors.get(&[c.mac[0], c.mac[1], c.mac[2]]).map(String::as_str);
+        if let Some(t) = &s.traffic {
+            c.rate = c.addresses.iter().fold(None, |sum, a| add(sum, t.devices.get(a).copied()));
+        }
+        c.addresses.sort_by_key(|a| (a.is_ipv6(), *a));
+        let first = preferred.get(&c.mac).copied();
+        // An offline host is shown with the address it would get.
+        if let Some(a) = first {
+            if let Some(i) = c.addresses.iter().position(|x| *x == a) {
+                c.addresses.remove(i);
+                c.addresses.insert(0, a);
+            } else if c.addresses.is_empty() {
+                c.addresses.push(a);
+            }
+        }
+    }
+    found
+}
+
+fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
+    let mac = format_mac(&c.mac);
+    let v4: Vec<&IpAddr> = c.addresses.iter().filter(|a| a.is_ipv4()).collect();
+    // "Espressif Inc." -> "Espressif": the first word is the brand.
+    let brand = c.vendor.and_then(|v| v.split([' ', ',']).find(|w| !w.is_empty()));
+    let given = c.alias.as_ref().map(|(name, _)| name.as_str()).filter(|n| !n.is_empty());
+    let found = c.name.as_deref().or(brand);
+    let name = given.or(found).map_or_else(|| mac.clone(), str::to_string);
+    let hint = c.name.as_deref().or(c.vendor).unwrap_or_default();
+    let guess = |text: &str| guess_icon(text, c.radio.is_some(), v4.len());
+    // A new name picks the picture only if it says what the device is.
+    let icon = c.kind.unwrap_or_else(|| {
+        let told = given.map(guess).filter(|i| !matches!(i, Icon::Computer | Icon::Device));
+        told.unwrap_or_else(|| guess(hint))
+    });
+    let mut node = Node::new(format!("c-{}", mac.replace(':', "")), icon, name);
+
+    let mut parts = Vec::new();
+    if let Some(first) = v4.first() {
+        let more = if v4.len() > 1 { format!(" +{}", v4.len() - 1) } else { String::new() };
+        parts.push(format!("{first}{more}"));
+    }
+    if !parts.is_empty() {
+        node.sub.push(parts.join(" "));
+    }
+    let mut extra = Vec::new();
+    if let Some((radio, station)) = c.radio {
+        if o.signal {
+            if let Some(dbm) = station.signal_dbm {
+                extra.push(format!("{dbm} dBm"));
+            }
+        }
+        if o.wifi {
+            if let Some(rate) = station.tx_rate {
+                extra.push(format!("{} Mbit/s", rate / 10));
+            }
+        }
+        if o.channel {
+            if let Some(ch) = channel(radio.frequency_mhz) {
+                extra.push(format!("Ch. {ch}"));
+            }
+        }
+        if o.ssid {
+            extra.push(radio.ssid.clone());
+        }
+    } else if o.wired {
+        if let Some(speed) = port_speed {
+            extra.push(speed_name(speed));
+        }
+    }
+    // One chosen label per line: together they do not fit under a picture.
+    node.sub.extend(extra);
+
+    node.alias = c.alias.clone();
+    node.rate = c.rate.filter(|_| o.traffic);
+    if let Some(rate) = node.rate.filter(|&r| busy(r)) {
+        node.sub.push(rate_line(rate));
+    }
+
+    let mut tip = vec![node.label.clone(), mac];
+    tip.extend(c.vendor.map(str::to_string));
+    if c.mac[0] & 2 != 0 {
+        tip.push("private (random) address".into());
+    }
+    tip.extend(c.addresses.iter().map(|a| a.to_string()));
+    node.tooltip = tip.join("\n");
+    node.dimmed = !c.online;
+    node
+}
+
+struct Uplink {
+    /// Physical port the default route leaves through.
+    port: Option<String>,
+    description: String,
+    /// Gateway that is a host inside the LAN.
+    lan_gateway: Option<IpAddr>,
+    online: bool,
+}
+
+fn uplink(s: &Snapshot, sides: &Sides) -> Uplink {
+    let Some(route) = s.routes.iter().min_by_key(|r| r.metric) else {
+        return Uplink { port: None, description: "no default route".into(), lan_gateway: None, online: false };
+    };
+    if sides.lan.contains(route.device.as_str()) {
+        return Uplink { port: None, description: "LAN".into(), lan_gateway: route.gateway, online: true };
+    }
+    // netifd names tunnel devices after the interface: pppoe-wan -> wan.
+    let interface = s
+        .interfaces
+        .iter()
+        .find(|i| i.device == route.device && i.proto != "pppoe")
+        .or_else(|| s.interfaces.iter().find(|i| route.device == format!("{}-{}", i.proto, i.name)));
+    let mut device = interface.map_or(route.device.as_str(), |i| i.device.as_str());
+    // A VLAN on a socket ("lan5.35") or on the bridge ("br-lan.2"): name the socket.
+    if let Some((base, vlan)) = device.split_once('.') {
+        if s.links.iter().any(|l| l.name == base && l.physical) {
+            device = base;
+        } else if let Some(port) = s
+            .bridge_vlans
+            .iter()
+            .filter(|v| v.bridge == base && v.vlan == vlan)
+            .flat_map(|v| &v.ports)
+            .find(|p| sides.wan_ports.contains(p.as_str()) && s.links.iter().any(|l| &l.name == *p && l.up))
+        {
+            device = port;
+        }
+    }
+    let link = s.links.iter().find(|l| l.name == device);
+    let mut parts = vec!["WAN".to_string(), device.to_string()];
+    if let Some(proto) = interface.map(|i| i.proto.as_str()) {
+        match proto {
+            "pppoe" => parts.push("PPPoE".into()),
+            "dhcp" => parts.push("DHCP".into()),
+            "static" => parts.push("static".into()),
+            other => parts.push(other.into()),
+        }
+    }
+    Uplink { port: link.map(|l| l.name.clone()), description: parts.join(" · "), lan_gateway: None, online: true }
+}
+
+/// "John's iPhone" -> "john-s-iphone".
+pub fn slug(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Devices by MAC or host name; "router" and "internet" (a provider logo) by id.
+fn own_pictures(node: &mut Node, files: &[String]) {
+    if files.is_empty() {
+        return;
+    }
+    let keys = match node.id.strip_prefix("c-") {
+        Some(mac) => vec![mac.to_string(), slug(&node.label)],
+        None if matches!(node.id.as_str(), "router" | "internet" | "gateway") => vec![node.id.clone()],
+        None => Vec::new(),
+    };
+    node.picture = keys.iter().filter(|k| !k.is_empty()).find_map(|key| {
+        files
+            .iter()
+            .find(|f| {
+                f.rsplit_once('.').is_some_and(|(stem, kind)| {
+                    stem == key && matches!(kind, "png" | "webp" | "jpg" | "svg")
+                })
+            })
+            .cloned()
+    });
+    for child in &mut node.children {
+        own_pictures(child, files);
+    }
+}
+
+/// Many leaves under one parent are packed into a grid.
+fn wrap(node: &mut Node) {
+    if node.children.len() > ROWS && node.children.iter().all(|c| c.children.is_empty()) {
+        node.grid = true;
+    }
+    for child in &mut node.children {
+        wrap(child);
+    }
+}
+
+fn fold(node: &mut Node, o: &Options) {
+    if !node.children.is_empty() && o.folded.contains(&node.id) {
+        node.folded = true;
+        node.hidden = node.children.len();
+        node.children.clear();
+        return;
+    }
+    for child in &mut node.children {
+        fold(child, o);
+    }
+}
+
+/// The device whose counters are the whole internet traffic.
+pub fn uplink_device(s: &Snapshot) -> Option<String> {
+    let sides = net::sides(s);
+    let route = s.routes.iter().min_by_key(|r| r.metric)?;
+    uplink(s, &sides).port.or_else(|| Some(route.device.clone()))
+}
+
+/// Addresses of the devices of the home network.
+pub fn home_addresses(s: &Snapshot) -> HashSet<IpAddr> {
+    clients(s, &net::sides(s)).into_values().flat_map(|c| c.addresses).collect()
+}
+
+fn add(a: Option<Rate>, b: Option<Rate>) -> Option<Rate> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a.0 + b.0, a.1 + b.1)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn rate_line(rate: Rate) -> String {
+    format!("↓ {} ↑ {}", rate_name(rate.0), rate_name(rate.1))
+}
+
+fn busy(rate: Rate) -> bool {
+    rate.0 + rate.1 >= 1_000
+}
+
+/// A port, radio or switch carries what its devices carry.
+fn totals(node: &mut Node) -> Option<Rate> {
+    let below = node.children.iter_mut().fold(None, |sum, child| add(sum, totals(child)));
+    // The router's line shows the uplink counters, set elsewhere.
+    if node.id != "router" && node.id != "internet" && node.rate.is_none() {
+        node.rate = below;
+        if let Some(rate) = below.filter(|&r| busy(r)) {
+            node.sub.push(rate_line(rate));
+        }
+    }
+    node.rate
+}
+
+fn devices(node: &Node) -> usize {
+    node.children.iter().map(|c| usize::from(c.id.starts_with("c-")) + devices(c)).sum()
+}
+
+fn plural(count: usize, word: &str) -> String {
+    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+}
+
+/// The infrastructure view: devices are counted instead of drawn.
+fn infrastructure(node: &mut Node) {
+    let count = devices(node);
+    let counted = ["port-", "radio-"].iter().any(|p| node.id.starts_with(p));
+    if counted && count > 0 {
+        node.sub.push(plural(count, "device"));
+    }
+    node.children.retain(|c| {
+        let device = c.id.starts_with("c-") && c.children.is_empty();
+        !device && !matches!(c.id.as_str(), "offline" | "loose") && !c.id.starts_with("peer-")
+    });
+    for child in &mut node.children {
+        infrastructure(child);
+    }
+}
+
+/// A switch or access point that announced itself.
+fn lldp_node(port: &str, neighbour: &Lldp, kids: Vec<Node>) -> Node {
+    let name = if neighbour.name.is_empty() { "Switch" } else { &neighbour.name };
+    let mut node = Node::new(format!("sw-{port}"), Icon::Switch, name);
+    node.sub.push(match neighbour.address {
+        Some(address) => address.to_string(),
+        None => plural(kids.len(), "device"),
+    });
+    node.tooltip = format!("{name}\n{}\nannounced by LLDP", neighbour.description);
+    node.children = kids;
+    node
+}
+
+fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
+    let icon = if t.kind == "Docker" { Icon::Containers } else { Icon::Vpn };
+    let mut node = Node::new(format!("net-{}", t.name), icon, t.kind.clone());
+    let online = t.peers.iter().filter(|p| p.online).count();
+    node.sub.push(format!("{online} of {} online", t.peers.len()));
+    if t.kind == "WireGuard" {
+        node.sub.push(t.name.clone());
+    }
+    node.dimmed = online == 0;
+    for (i, peer) in t.peers.iter().enumerate().filter(|(_, p)| p.online || o.offline) {
+        let kind = match peer.system.as_str() {
+            "iOS" | "android" => Icon::Phone,
+            "macOS" => Icon::Laptop,
+            "windows" => Icon::Computer,
+            "tvOS" => Icon::Screen,
+            "linux" => Icon::Server,
+            "container" => Icon::Device,
+            _ => guess_icon(&peer.name, true, 0),
+        };
+        let mut child = Node::new(format!("peer-{}-{i}", t.name), kind, peer.name.clone());
+        child.sub.push(peer.address.clone());
+        child.tooltip = format!("{}\n{}\n{}", peer.name, peer.address, peer.system);
+        child.dimmed = !peer.online;
+        node.children.push(child);
+    }
+    node
+}
+
+pub fn build(s: &Snapshot, o: &Options) -> Tree {
+    // The infrastructure view lists every socket.
+    let mut effective = o.clone();
+    if o.infra {
+        effective.idle = true;
+        effective.offline = false;
+    }
+    let o = &effective;
+    let sides = net::sides(s);
+    let up = uplink(s, &sides);
+    let mut all = clients(s, &sides);
+
+    // Phones with random MACs have several entries under one name. Once one of
+    // them is online the others are noise; offline ones collapse into one.
+    let online_names: HashSet<String> = all.values().filter(|c| c.online).filter_map(|c| c.name.clone()).collect();
+    let mut seen = HashSet::new();
+    all.retain(|_, c| {
+        c.online || c.name.as_ref().is_none_or(|n| !online_names.contains(n) && seen.insert(n.clone()))
+    });
+
+    let online = all.values().filter(|c| c.online).count();
+    let offline = all.len() - online;
+
+    let mut placed: HashSet<Mac> = HashSet::new();
+    let mut gateway_node = None;
+    if let Some(gw) = up.lan_gateway {
+        if let Some(c) = all.values().find(|c| c.addresses.contains(&gw)) {
+            placed.insert(c.mac);
+            let mut node = client_node(c, o, None);
+            node.id = "gateway".into();
+            node.icon = Icon::Router;
+            node.dimmed = false;
+            gateway_node = Some(node);
+        }
+    }
+
+    let mut router = Node::new("router", Icon::Router, if s.hostname.is_empty() { "Router" } else { &s.hostname });
+    if let Some(a) = s.lan_address {
+        router.sub.push(a.to_string());
+    }
+    router.tooltip = s.model.clone();
+
+    let sorted_by_name = |list: &mut Vec<Node>| list.sort_by_cached_key(|n| n.label.to_lowercase());
+
+    // Wired ports of the LAN bridges, and routed LAN devices.
+    let wireless = |name: &str| {
+        let access_point = name.split_once(".sta").map_or(name, |(ap, _)| ap);
+        s.radios.iter().any(|r| r.ifname == access_point)
+    };
+    let mut ports: Vec<&Link> = s
+        .links
+        .iter()
+        .filter(|l| {
+            let bridged = l.master.as_deref().is_some_and(|m| sides.lan.contains(m));
+            (bridged && !wireless(&l.name) && !sides.wan_ports.contains(l.name.as_str()))
+                || sides.routed.contains(l.name.as_str())
+        })
+        .collect();
+    ports.sort_by(|a, b| a.name.cmp(&b.name));
+    for port in ports {
+        let mut kids: Vec<Node> = Vec::new();
+        for c in all.values() {
+            if c.online && c.radio.is_none() && c.port.as_deref() == Some(&port.name) && placed.insert(c.mac) {
+                // The speed of a virtual port says nothing about a cable.
+                kids.push(client_node(c, o, port.speed_mbps.filter(|_| port.physical)));
+            }
+        }
+        let announced = s.lldp.iter().find(|n| n.device == port.name);
+        // A veth, tunnel or mesh link is not a socket: shown only when something is behind it.
+        if kids.is_empty() && announced.is_none() && !o.idle && (!port.up || !port.physical) {
+            continue;
+        }
+        sorted_by_name(&mut kids);
+        let icon = if port.physical { Icon::Port } else { Icon::Switch };
+        let mut node = Node::new(format!("port-{}", port.name), icon, port.name.clone());
+        node.dimmed = !port.up;
+        node.sub.push(match port.speed_mbps {
+            _ if !port.physical => "virtual".into(),
+            Some(speed) if port.up => speed_name(speed),
+            _ if port.up => "up".into(),
+            _ => "no link".into(),
+        });
+        // Several MACs behind one socket: there is a switch or an AP we cannot see.
+        if let Some(neighbour) = announced {
+            // Its own address is the switch itself, not a device behind it.
+            if let Some(mac) = neighbour.mac {
+                let own = format!("c-{}", format_mac(&mac).replace(':', ""));
+                kids.retain(|k| k.id != own);
+            }
+            node.children.push(lldp_node(&port.name, neighbour, kids));
+        } else if kids.len() > 1 {
+            let mut switch = Node::new(format!("sw-{}", port.name), Icon::Switch, "Switch");
+            switch.sub.push(format!("{} devices", kids.len()));
+            switch.children = kids;
+            node.children.push(switch);
+        } else {
+            node.children = kids;
+        }
+        router.children.push(node);
+    }
+
+    // Other physical sockets that have a cable but are neither LAN nor the uplink (a second WAN).
+    for link in s.links.iter().filter(|l| l.physical && l.master.is_none() && up.port.as_deref() != Some(&l.name)) {
+        let Some(interface) = s.interfaces.iter().find(|i| {
+            let on_it = i.device.split('.').next() == Some(link.name.as_str());
+            on_it && (net::upstream(i) || i.gateway || i.proto == "dhcp") && !sides.routed.contains(i.device.as_str())
+        }) else {
+            continue;
+        };
+        if !link.up && !o.idle {
+            continue;
+        }
+        let mut node = Node::new(format!("port-{}", link.name), Icon::Port, link.name.clone());
+        node.dimmed = !link.up;
+        node.sub.push(format!("{} (standby)", interface.name));
+        router.children.push(node);
+    }
+
+    let mut radios: Vec<&Radio> = s.radios.iter().collect();
+    radios.sort_by_key(|r| (r.frequency_mhz, r.ifname.clone()));
+    for radio in radios {
+        let mut node = Node::new(format!("radio-{}", radio.ifname), Icon::Wifi, band(radio.frequency_mhz));
+        if let Some(ch) = channel(radio.frequency_mhz).filter(|_| o.channel) {
+            node.sub.push(format!("Ch. {ch}"));
+        }
+        // Several networks on one band would otherwise look the same.
+        if o.ssid || s.radios.iter().filter(|r| band(r.frequency_mhz) == band(radio.frequency_mhz)).count() > 1 {
+            node.sub.push(radio.ssid.clone());
+        }
+        node.tooltip = format!("{}\n{}", radio.ssid, radio.ifname);
+        // Stations first: a repeater then takes the hosts learned on its own port.
+        for c in all.values() {
+            if c.online && c.port.as_deref() == Some(&radio.ifname) && placed.insert(c.mac) {
+                let mut station = client_node(c, o, None);
+                if let Some(via) = c.radio.and_then(|(_, st)| st.via.as_deref()) {
+                    for behind in all.values() {
+                        if behind.online && behind.port.as_deref() == Some(via) && placed.insert(behind.mac) {
+                            station.children.push(client_node(behind, o, None));
+                        }
+                    }
+                    sorted_by_name(&mut station.children);
+                }
+                node.children.push(station);
+            }
+        }
+        // Hosts on a WDS port whose station is not listed.
+        let wds = format!("{}.sta", radio.ifname);
+        for c in all.values() {
+            if c.online && c.port.as_deref().is_some_and(|p| p.starts_with(&wds)) && placed.insert(c.mac) {
+                node.children.push(client_node(c, o, None));
+            }
+        }
+        sorted_by_name(&mut node.children);
+        router.children.push(node);
+    }
+
+    if o.vpn {
+        router.children.extend(s.tunnels.iter().filter(|t| !t.peers.is_empty()).map(|t| tunnel_node(t, o)));
+    }
+
+    // Online, but the bridge no longer remembers the port.
+    let mut loose: Vec<Node> = all
+        .values()
+        .filter(|c| c.online && !placed.contains(&c.mac))
+        .map(|c| client_node(c, o, None))
+        .collect();
+    if !loose.is_empty() {
+        sorted_by_name(&mut loose);
+        let mut node = Node::new("loose", Icon::Device, "Unknown port");
+        node.children = loose;
+        router.children.push(node);
+    }
+
+    if o.offline {
+        let mut gone: Vec<Node> =
+            all.values().filter(|c| !c.online && !placed.contains(&c.mac)).map(|c| client_node(c, o, None)).collect();
+        if !gone.is_empty() {
+            sorted_by_name(&mut gone);
+            let mut node = Node::new("offline", Icon::Offline, "Offline");
+            node.sub.push(format!("{} device{}", gone.len(), if gone.len() == 1 { "" } else { "s" }));
+            node.dimmed = true;
+            node.children = gone;
+            router.children.push(node);
+        }
+    }
+
+    // A virtual link reports a made-up speed (veth says 10 GbE).
+    let wan_speed = up.port.as_ref().and_then(|p| s.links.iter().find(|l| &l.name == p && l.physical)).and_then(|l| l.speed_mbps);
+    if let Some(speed) = wan_speed {
+        router.side = speed_name(speed);
+    }
+
+    let mut internet = Node::new("internet", Icon::Internet, s.provider.as_deref().filter(|_| o.provider).unwrap_or("Internet"));
+    internet.dimmed = !up.online;
+    router.link = up.description.clone();
+    if let Some(traffic) = s.traffic.as_ref().filter(|_| o.traffic) {
+        router.rate = traffic.wan;
+        let text = traffic.wan.map_or_else(|| "measuring…".into(), rate_line);
+        router.link = format!("{}\n{text}", router.link);
+    }
+    match gateway_node {
+        Some(mut gateway) => {
+            router.link = "LAN".into();
+            gateway.children.push(router);
+            internet.children.push(gateway);
+        }
+        None => internet.children.push(router),
+    }
+
+    own_pictures(&mut internet, &s.pictures);
+    if o.traffic {
+        totals(&mut internet);
+    }
+    if o.infra {
+        infrastructure(&mut internet);
+    }
+    wrap(&mut internet);
+    fold(&mut internet, o);
+
+    let standby = |name: &str| {
+        s.interfaces.iter().any(|i| net::upstream(i) && i.device.split('.').next() == Some(name))
+    };
+    let mut sockets: Vec<Socket> = s
+        .links
+        .iter()
+        .filter(|l| l.physical && !wireless(&l.name))
+        .map(|l| Socket {
+            name: l.name.clone(),
+            up: l.up,
+            speed_mbps: l.speed_mbps,
+            wan: up.port.as_ref() == Some(&l.name) || sides.wan_ports.contains(l.name.as_str()) || standby(&l.name),
+        })
+        .collect();
+    sockets.sort_by(|a, b| a.name.cmp(&b.name));
+    Tree { root: internet, online, offline, sockets }
+}
