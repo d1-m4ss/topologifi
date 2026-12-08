@@ -24,6 +24,8 @@ const OVER: u32 = 7;
 /// The fold button: how far right of the column, and its size.
 const BUTTON_OUT: u32 = 12;
 const BUTTON_RADIUS: u32 = 11;
+/// Width of the curve that takes another provider's line into the router's.
+const MERGE: u32 = 56;
 
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -117,14 +119,44 @@ fn busy(p: &Placed) -> bool {
     p.node.rate.is_some_and(|(down, up)| down + up >= 1_000)
 }
 
-/// What is known about a connection, written along it.
-fn link_text(out: &mut String, branch: &Branch, c: &Placed) {
-    let x = (branch.button + BUTTON_RADIUS + entry(c)) / 2;
+/// What is known about a connection, written along it. With several providers
+/// it goes along the line of the one that carries the traffic.
+fn link_text(out: &mut String, branch: &Branch, parent: &Placed, c: &Placed) {
+    let end = if c.feeds.is_empty() { entry(c) } else { joined(c) };
+    let x = (branch.button + BUTTON_RADIUS + end) / 2;
+    let active = c.feeds.iter().find(|f| parent.node.spare && !f.node.spare);
+    let middle = active.map_or(branch.middle, |f| f.y + ICON / 2);
     let below = [c.node.side.as_str()].into_iter().filter(|s| !s.is_empty()).chain(c.node.link.lines().skip(1));
     let above = c.node.link.lines().next();
-    let rows = above.map(|text| (text, branch.middle - 9));
-    for (text, y) in rows.into_iter().chain(below.zip((0..).map(|i| branch.middle + 18 + i * LINE))) {
+    let rows = above.map(|text| (text, middle - 9));
+    for (text, y) in rows.into_iter().chain(below.zip((0..).map(|i| middle + 18 + i * LINE))) {
         let _ = write!(out, "<text class=\"tp-link\" x=\"{x}\" y=\"{y}\">{}</text>", escape(text));
+    }
+}
+
+/// Where the lines of other providers meet the line of a node.
+fn joined(c: &Placed) -> u32 {
+    c.x - COLUMN / 2 - MERGE
+}
+
+/// From each other provider along its own height, then up into the line of `c`.
+fn feeds(out: &mut String, parent: &Placed, c: &Placed) {
+    // The dashed ones first, so that the working line lies on top.
+    let mut order: Vec<&Placed> = c.feeds.iter().collect();
+    order.sort_by_key(|f| !f.node.spare);
+    for f in order {
+        let (turn, column) = (joined(c), c.x - COLUMN / 2);
+        let (half, from, to) = (turn + MERGE / 2, f.y + ICON / 2, c.y + ICON / 2);
+        let mut d = format!("M{} {from}H{turn}C{half} {from} {half} {to} {column} {to}", f.x + ICON / 2 + 6);
+        if f.node.spare {
+            let _ = write!(out, "<path class=\"tp-line tp-spare\" d=\"{d}\"/>");
+            continue;
+        }
+        let _ = write!(d, "H{}", entry(c));
+        let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
+        if parent.node.spare && busy(c) {
+            flow(out, &d);
+        }
     }
 }
 
@@ -162,17 +194,21 @@ fn lines(out: &mut String, p: &Placed) {
             for c in &p.children {
                 let to_child = format!("{}H{}", branch.curve(c.x - COLUMN / 2, c.y + ICON / 2), entry(c));
                 let _ = write!(d, "M{} {}{to_child}", branch.button, branch.middle);
-                if busy(c) {
+                if busy(c) && !p.node.spare {
                     moving.push(format!("{}{to_child}", branch.trunk()));
                 }
             }
         }
-        let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
+        let class = if p.node.spare { "tp-line tp-spare" } else { "tp-line" };
+        let _ = write!(out, "<path class=\"{class}\" d=\"{d}\"/>");
         for d in &moving {
             flow(out, d);
         }
+        for c in &p.children {
+            feeds(out, p, c);
+        }
         for c in p.children.iter().filter(|c| !c.node.link.is_empty()) {
-            link_text(out, &branch, c);
+            link_text(out, &branch, p, c);
         }
         button_at(out, p, &branch, "−");
     } else if p.node.folded {
@@ -234,7 +270,7 @@ fn nodes(out: &mut String, p: &Placed) {
         let _ = write!(out, "<text class=\"tp-warn\" x=\"{}\" y=\"{y}\">{}</text>", p.x, escape(&shorten(warn, SUB_LIMIT)));
     }
     out.push_str("</g>");
-    for c in &p.children {
+    for c in p.children.iter().chain(&p.feeds) {
         nodes(out, c);
     }
 }
@@ -246,7 +282,7 @@ fn symbols(out: &mut String, p: &Placed, used: &mut BTreeSet<&'static str>) {
         let size = if pictures::is_outline(icon) { 24 } else { 48 };
         let _ = write!(out, "<symbol id=\"{id}\" viewBox=\"0 0 {size} {size}\">{body}</symbol>");
     }
-    for c in &p.children {
+    for c in p.children.iter().chain(&p.feeds) {
         symbols(out, c, used);
     }
 }

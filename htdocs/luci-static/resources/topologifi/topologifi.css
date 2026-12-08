@@ -24,7 +24,10 @@
 
 .tp-frame { flex: 1; min-width: 0; container-type: inline-size; }
 /* the magnifiers say enough when the row would not fit */
-@container (max-width: 860px) { .tp-tools .tp-zoom .tp-t { display: none; } }
+@container (max-width: 975px) {
+	.tp-tools .tp-zoom .tp-t, .tp-tools .tp-expand .tp-t { display: none; }
+	.tp-tools .btn { padding: 0 8px; }
+}
 .tp-stage { position: relative; }
 .tp-view {
 	position: relative;
@@ -80,6 +83,7 @@
 .tp-svg .tp-sub { opacity: .65; }
 .tp-svg .tp-link { opacity: .75; }
 .tp-svg .tp-line { fill: none; stroke: #3b82f6; stroke-width: 1.5; opacity: .6; }
+.tp-svg .tp-spare { stroke-dasharray: 5 6; opacity: .4; }
 .tp-svg .tp-glow { fill: none; stroke: var(--tp-traffic); stroke-width: 8; stroke-linecap: round; opacity: .22; }
 .tp-svg .tp-flow { fill: none; stroke: var(--tp-traffic); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 4 12; }
 .tp-svg .tp-icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -104,3 +108,11 @@
 #view .tp-layout .tp-i > svg { background: none !important; border: 0; padding: 0; margin: 0; }
 .tp-layout .tp-choice button { white-space: nowrap; min-width: max-content; }
 .tp-logo { width: 28px; height: 28px; margin-right: 8px; vertical-align: -5px; }
+.tp-layout.tp-full {
+	position: fixed; z-index: 10000; top: 0; right: 0; bottom: 0; left: 0;
+	box-sizing: border-box; margin: 0; padding: 10px; align-items: stretch; background: var(--tp-bg);
+}
+.tp-full .tp-panel { overflow-y: auto; }
+.tp-full .tp-frame { display: flex; flex-direction: column; min-height: 0; }
+.tp-full .tp-stage { flex: 1; min-height: 0; }
+.tp-full .tp-view { height: 100%; min-height: 0; box-sizing: border-box; }

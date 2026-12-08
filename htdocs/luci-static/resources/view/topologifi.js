@@ -30,7 +30,9 @@ const ICONS = {
 	all: '<path d="M16 4l4 0l0 4"/><path d="M14 10l6 -6"/><path d="M8 20l-4 0l0 -4"/><path d="M4 20l6 -6"/><path d="M16 20l4 0l0 -4"/><path d="M14 14l6 6"/><path d="M8 4l-4 0l0 4"/><path d="M4 4l6 6"/>',
 	closer: GLASS + '<path d="M7 10l6 0"/><path d="M10 7l0 6"/>',
 	farther: GLASS + '<path d="M7 10l6 0"/>',
-	download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>'
+	download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>',
+	full: '<path d="M4 8v-2a2 2 0 0 1 2 -2h2"/><path d="M4 16v2a2 2 0 0 0 2 2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M16 20h2a2 2 0 0 0 2 -2v-2"/>',
+	small: '<path d="M15 19v-2a2 2 0 0 1 2 -2h2"/><path d="M15 5v2a2 2 0 0 0 2 2h2"/><path d="M5 15h2a2 2 0 0 1 2 2v2"/><path d="M5 9h2a2 2 0 0 0 2 -2v-2"/>'
 };
 const icon = (name) => {
 	const span = document.createElement('span');
@@ -190,6 +192,18 @@ return view.extend({
 			this.mode();
 		});
 
+		this.expand = tool('full', _('Full screen'), () => this.full(!this.layout.classList.contains('tp-full')));
+		this.expand.classList.add('tp-expand');
+		/* Esc and the browser's own button leave full screen too */
+		document.addEventListener('fullscreenchange', () => {
+			if (!document.fullscreenElement && this.layout.classList.contains('tp-full'))
+				this.full(false);
+		});
+		document.addEventListener('keydown', (ev) => {
+			if (ev.key == 'Escape' && ev.target.tagName != 'INPUT' && !document.fullscreenElement && this.layout.classList.contains('tp-full'))
+				this.full(false);
+		});
+
 		this.layout = E('div', { 'class': 'tp-layout' }, [
 			panel,
 			E('div', { 'class': 'tp-frame' }, [
@@ -203,7 +217,8 @@ return view.extend({
 						tool('closer', _('Zoom in'), () => this.zoom(1.25)),
 						tool('farther', _('Zoom out'), () => this.zoom(0.8))
 					]),
-					E('span', { 'class': 'tp-drop tp-end' }, [ tool('download', _('Download'), () => formats.hidden = !formats.hidden), formats ])
+					E('span', { 'class': 'tp-drop tp-end' }, [ tool('download', _('Download'), () => formats.hidden = !formats.hidden), formats ]),
+					this.expand
 				]),
 				E('div', { 'class': 'tp-stage' }, [ this.viewport, this.card ])
 			])
@@ -237,6 +252,19 @@ return view.extend({
 		const label = this.collapsed ? _('Show filters') : _('Hide filters');
 		this.sidebar.title = label;
 		this.sidebar.replaceChildren(icon(this.collapsed ? 'show' : 'hide'), E('span', { 'class': 'tp-t' }, label));
+	},
+
+	/* the whole screen for the map; a browser that cannot give it to a part of a
+	   page (an iPhone) gets the window filled instead */
+	full(on) {
+		this.layout.classList.toggle('tp-full', on);
+		const label = on ? _('Exit full screen') : _('Full screen');
+		this.expand.title = label;
+		this.expand.replaceChildren(icon(on ? 'small' : 'full'), E('span', { 'class': 'tp-t' }, label));
+		if (on)
+			this.layout.requestFullscreen?.().catch(() => {});
+		else if (document.fullscreenElement == this.layout)
+			document.exitFullscreen();
 	},
 
 	store() {

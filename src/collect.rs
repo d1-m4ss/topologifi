@@ -377,6 +377,7 @@ pub fn interfaces(sections: &[uci::Section]) -> Vec<Interface> {
             device: s.get("device").unwrap_or_default().to_string(),
             proto: s.get("proto").unwrap_or_default().to_string(),
             gateway: s.get("gateway").is_some_and(|g| g != "0.0.0.0"),
+            metric: s.get("metric").and_then(|m| m.parse().ok()).unwrap_or(0),
         })
         .filter(|i| !i.device.is_empty() && !i.device.starts_with('@') && i.device != "lo")
         .collect()

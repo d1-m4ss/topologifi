@@ -41,6 +41,7 @@ fn home() -> Snapshot {
         device: device.into(),
         proto: proto.into(),
         gateway: false,
+        metric: 0,
     };
     Snapshot {
         links: vec![

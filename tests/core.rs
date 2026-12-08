@@ -26,7 +26,7 @@ fn link(name: &str, own: u8, master: Option<&str>, up: bool, speed: Option<u32>)
 }
 
 fn iface(name: &str, device: &str, proto: &str) -> Interface {
-    Interface { name: name.into(), device: device.into(), proto: proto.into(), gateway: false }
+    Interface { name: name.into(), device: device.into(), proto: proto.into(), gateway: false, metric: 0 }
 }
 
 fn learned(m: u8, port: &str) -> FdbEntry {
@@ -98,8 +98,9 @@ fn wan_uplink_ports_radios_and_clients() {
     assert_eq!(router.link, "WAN · lan5 · PPPoE");
     assert_eq!(router.sub, ["192.168.1.1"]);
     assert_eq!(router.side, "1 GbE");
-    // lan2 has no cable, lan4 is the configured backup WAN, radios go by frequency.
-    assert_eq!(ids(router), ["port-lan1", "port-lan4", "radio-phy0-ap0", "radio-phy1-ap0"]);
+    // lan2 has no cable, lan4 is the backup WAN and stands left of the router, radios go by frequency.
+    assert_eq!(ids(router), ["port-lan1", "radio-phy0-ap0", "radio-phy1-ap0"]);
+    assert_eq!(router.feeds.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["port-lan4"]);
     assert_eq!(get(router, "port-lan1").sub, ["2.5 GbE"]);
     assert_eq!(ids(get(router, "port-lan1")), ["c-020000000001"]);
     assert_eq!(get(router, "radio-phy0-ap0").label, "2.4 GHz");
@@ -129,8 +130,16 @@ fn idle_ports_appear_on_request() {
     let t = build(&home(), &show("idle"));
     let router = get(&t.root, "router");
     assert!(get(router, "port-lan2").dimmed);
-    assert_eq!(get(router, "port-lan4").sub, ["WAN · wan2", "not connected"]);
+    assert_eq!(get(router, "port-lan4").sub, ["WAN · lan4 · DHCP", "not connected"]);
     assert!(router.find("port-lan5").is_none(), "the uplink is the line above the router");
+    // A WAN socket is never among the ports of the home, whichever view lists them all.
+    for view in ["idle", "infra", "infra,idle"] {
+        let t = build(&home(), &show(view));
+        let ports = ids(get(&t.root, "router"));
+        assert!(ports.contains(&"port-lan2".to_string()), "{view}");
+        assert!(!ports.iter().any(|p| p == "port-lan4" || p == "port-lan5"), "{view}");
+        assert!(t.root.find("port-lan4").is_some(), "{view}");
+    }
 }
 
 #[test]
@@ -271,8 +280,8 @@ fn folding_hides_children_and_says_how_many() {
     let t = build(&home(), &o);
     let router = get(&t.root, "router");
     assert!(router.folded && router.children.is_empty());
-    assert_eq!(router.hidden, 4);
-    assert!(render(&home(), &o).svg.contains(">+4</text>"));
+    assert_eq!(router.hidden, 3);
+    assert!(render(&home(), &o).svg.contains(">+3</text>"));
 }
 
 #[test]
@@ -502,7 +511,10 @@ fn own_pictures_replace_the_drawings() {
     assert_eq!(get(&t.root, "router").picture, None);
     let svg = render(&s, &Options::default()).svg;
     assert!(svg.contains("<image href=\"/luci-static/resources/topologifi/devices/john-s-iphone.png\""));
-    assert!(!svg.contains("tpi-internet"));
+    // The owner's picture is the logo of the main provider; the backup keeps the globe.
+    assert_eq!(get(&t.root, "port-lan4").picture, None);
+    s.interfaces.pop();
+    assert!(!render(&s, &Options::default()).svg.contains("tpi-internet"));
 }
 
 #[test]
@@ -612,10 +624,83 @@ fn a_slow_cable_is_flagged_only_if_the_device_can_do_more() {
 fn the_backup_wan_is_drawn_only_if_configured() {
     let mut s = home();
     s.links[3].up = true;
-    assert_eq!(get(&build(&s, &Options::default()).root, "port-lan4").sub, ["WAN · wan2", "standby"]);
+    assert_eq!(get(&build(&s, &Options::default()).root, "port-lan4").sub, ["WAN · lan4 · DHCP", "standby"]);
     s.interfaces.pop();
     s.links[3].up = false;
     assert!(build(&s, &Options::default()).root.find("port-lan4").is_none());
+}
+
+#[test]
+fn both_providers_stand_left_of_the_router_and_keep_their_places() {
+    let mut s = home();
+    s.links[3].up = true;
+    let t = build(&s, &Options::default());
+    assert!(!t.root.spare);
+    assert!(get(&t.root, "port-lan4").spare && get(&t.root, "port-lan4").dimmed);
+    let placed = layout::place(&t.root);
+    let router = &placed.root.children[0];
+    let backup = &router.feeds[0];
+    assert_eq!(backup.x, placed.root.x);
+    assert!(backup.y > placed.root.y && placed.height > backup.y + 60);
+    let svg = render(&s, &Options::default()).svg;
+    assert_eq!(svg.matches("tp-line tp-spare").count(), 1);
+    assert!(svg.contains(">WAN · lan4 · DHCP</text>"));
+
+    // The traffic moves to the backup: the pictures stay, the lines swap.
+    s.links[4].up = false;
+    s.routes = vec![DefaultRoute { device: "lan4".into(), gateway: None, metric: 10 }];
+    let t = build(&s, &Options::default());
+    assert_eq!((t.root.id.as_str(), t.root.spare, t.root.dimmed), ("internet", true, true));
+    assert_eq!(t.root.sub, ["WAN · lan5 · PPPoE", "not connected"]);
+    assert!(!get(&t.root, "port-lan4").spare);
+    assert!(get(&t.root, "port-lan4").sub.is_empty());
+    assert_eq!(get(&t.root, "router").link, "WAN · lan4 · DHCP");
+    assert_eq!(render(&s, &Options::default()).svg.matches("tp-line tp-spare").count(), 1);
+
+    // Folding the router hides the home, not the providers.
+    let folded = rpc::options("{\"fold\":\"router\"}");
+    assert!(build(&s, &folded).root.find("port-lan4").is_some());
+}
+
+#[test]
+fn without_a_default_route_the_main_provider_is_not_doubled() {
+    let mut s = home();
+    s.routes.clear();
+    let t = build(&s, &Options::default());
+    assert!(t.root.spare && t.root.dimmed);
+    assert_eq!(t.root.sub, ["WAN · lan5 · PPPoE", "no internet"]);
+    let router = get(&t.root, "router");
+    assert_eq!(router.link, "no default route");
+    assert_eq!(router.feeds.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["port-lan4"]);
+    s.interfaces.pop();
+    assert!(get(&build(&s, &Options::default()).root, "router").feeds.is_empty());
+}
+
+#[test]
+fn a_tunnel_as_default_route_does_not_move_the_providers() {
+    let mut s = home();
+    s.links.push(link("tun0", 9, None, true, None));
+    s.interfaces.push(iface("vpn", "tun0", "none"));
+    s.routes = vec![DefaultRoute { device: "tun0".into(), gateway: None, metric: 0 }];
+    let t = build(&s, &Options::default());
+    assert!(!t.root.spare);
+    let router = get(&t.root, "router");
+    assert_eq!(router.link, "WAN · tun0 · none");
+    assert_eq!(router.feeds.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["port-lan5", "port-lan4"]);
+}
+
+#[test]
+fn the_metric_says_which_provider_is_the_main_one() {
+    let mut s = home();
+    s.links[3].up = true;
+    s.interfaces[1].metric = 20;
+    s.interfaces[2].metric = 10;
+    let t = build(&s, &Options::default());
+    // PPPoE on lan5 carries the traffic although lan4 is preferred: lan4 keeps the first place.
+    assert_eq!(t.root.sub, ["WAN · lan4 · DHCP", "standby"]);
+    assert!(!get(&t.root, "port-lan5").spare);
+    let config = "config interface 'wan'\n\toption device 'lan5'\n\toption proto 'dhcp'\n\toption metric '20'\n";
+    assert_eq!(topologifi::collect::interfaces(&uci::parse(config))[0].metric, 20);
 }
 
 #[test]

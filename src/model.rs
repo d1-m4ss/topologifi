@@ -133,6 +133,8 @@ pub struct Interface {
     pub proto: String,
     /// A static gateway is configured: the interface leads upstream.
     pub gateway: bool,
+    /// Route metric: the provider with the lowest one is the main one.
+    pub metric: u32,
 }
 
 /// `config bridge-vlan` of /etc/config/network.

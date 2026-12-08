@@ -19,6 +19,8 @@ const HALF_PICTURE: u32 = 26;
 const MARGIN: u32 = 24;
 /// Character width of the text on a line, which may need a wider gap.
 const LINK_CHARACTER: u32 = 7;
+/// Extra room before the router where the lines of other providers join.
+const JOIN: u32 = 80;
 
 pub struct Placed<'a> {
     pub node: &'a Node,
@@ -27,6 +29,8 @@ pub struct Placed<'a> {
     /// Top of the node.
     pub y: u32,
     pub children: Vec<Placed<'a>>,
+    /// Other providers of this node, in the column of its parent.
+    pub feeds: Vec<Placed<'a>>,
 }
 
 pub struct Layout<'a> {
@@ -54,7 +58,8 @@ fn gap(node: &Node) -> u32 {
         .map(|l| l.chars().count() as u32 * LINK_CHARACTER)
         .max()
         .unwrap_or(0);
-    (GAP + fan).max(text)
+    let join = if node.children.iter().any(|c| !c.feeds.is_empty()) { JOIN } else { 0 };
+    (GAP + fan).max(text) + join
 }
 
 /// Returns the placed subtree and the height it takes, starting at `top`.
@@ -62,7 +67,7 @@ fn walk<'a>(node: &'a Node, left: u32, top: u32, right: &mut u32) -> (Placed<'a>
     let x = left + COLUMN / 2;
     *right = (*right).max(left + COLUMN);
     if node.children.is_empty() {
-        return (Placed { node, x, y: top, children: Vec::new() }, block(node));
+        return (Placed { node, x, y: top, children: Vec::new(), feeds: Vec::new() }, block(node));
     }
     let beside = left + COLUMN + gap(node);
     let mut children = Vec::with_capacity(node.children.len());
@@ -77,7 +82,7 @@ fn walk<'a>(node: &'a Node, left: u32, top: u32, right: &mut u32) -> (Placed<'a>
             let (column, line) = (i as u32 / rows, i as u32 % rows);
             let x = beside + column * (COLUMN + GRID_GAP) + COLUMN / 2;
             *right = (*right).max(x + COLUMN / 2);
-            children.push(Placed { node: child, x, y: top + line * row, children: Vec::new() });
+            children.push(Placed { node: child, x, y: top + line * row, children: Vec::new(), feeds: Vec::new() });
         }
         height = rows * row;
     } else {
@@ -89,8 +94,16 @@ fn walk<'a>(node: &'a Node, left: u32, top: u32, right: &mut u32) -> (Placed<'a>
     }
     let lowest = children.iter().map(|c| c.y).max().unwrap_or(top);
     let y = (children[0].y + lowest) / 2;
-    let height = height.max(y - top + block(node));
-    (Placed { node, x, y, children }, height)
+    let mut height = height.max(y - top + block(node));
+    let mut below = y + block(node);
+    for child in &mut children {
+        for feed in &child.node.feeds {
+            child.feeds.push(Placed { node: feed, x, y: below, children: Vec::new(), feeds: Vec::new() });
+            below += block(feed);
+            height = height.max(below - top);
+        }
+    }
+    (Placed { node, x, y, children, feeds: Vec::new() }, height)
 }
 
 fn router<'a>(p: &'a Placed) -> Option<&'a Placed<'a>> {

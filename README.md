@@ -16,7 +16,7 @@ along the lines. A LuCI page for ARM64 (aarch64) routers.**
 **🗺️ The map**
 
 - Internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right
-- Drag, zoom, fold any branch
+- Drag, zoom, fold any branch, 🆕 full screen
 - Live internet traffic: moving lines and rates per device, port and uplink
 - Infrastructure view: ports and radios with device counts, a port panel, link up/down history
 - Tailscale and WireGuard peers, Docker containers
@@ -27,7 +27,7 @@ along the lines. A LuCI page for ARM64 (aarch64) routers.**
 - 🆕 New devices are marked until you say they are yours
 - 🆕 Weak Wi-Fi is flagged (worse than −70 dBm)
 - 🆕 A gigabit device linked at 100 Mbit/s or less is flagged: check the cable
-- 🆕 A configured backup WAN is shown, with or without a cable
+- 🆕 A configured backup WAN stands left of the router beside the main one; a dashed line marks the idle one
 - 🆕 Save the map as PNG or SVG, without MAC addresses
 
 **🖼️ Your devices**
@@ -163,6 +163,7 @@ Attended Sysupgrade (`owut`) builds images from official packages only, so leave
 - Tick **Show internet traffic** to see who is online right now.
 - **Find** takes a name, an IP or a MAC address; Enter goes to the next match.
 - **Download** saves the whole map as PNG or SVG.
+- **Full screen** (the last button) gives the map the whole screen; **Esc** or the same button brings the page back.
 - A **new** badge marks a device with no static lease that you have neither renamed nor confirmed. Press
   **This is mine** in its details, or **All mine** to accept everything at once.
 
@@ -195,7 +196,7 @@ Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/d
 | Offline | known from static leases or DHCP, not seen now |
 | weak signal | the Wi-Fi signal is worse than −70 dBm |
 | device can do 1 GbE | the device offers more than the 100 or 10 Mbit/s it got: check the cable |
-| WAN, standby / not connected | a configured backup uplink, with or without a link |
+| dashed line, standby / not connected | a configured provider the default route does not go through now, with or without a link |
 | a port with no devices | the link is up, nothing has sent anything recently (a sleeping PC) |
 | +N after an address | the device has N more IPv4 addresses (hover to see them) |
 

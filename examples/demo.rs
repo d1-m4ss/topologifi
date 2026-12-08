@@ -28,7 +28,7 @@ fn main() {
         master: master.map(String::from),
         up,
         speed_mbps: speed,
-        physical: name.starts_with("lan"),
+        physical: name.starts_with("lan") || name == "wan",
         peer_mbps: None,
     };
     let devices: [Device; 12] = [
@@ -96,9 +96,9 @@ fn main() {
             .chain([StaticHost { name: "old-laptop".into(), macs: vec![mac(40)], address: Some(ip("192.168.1.40")) }])
             .collect(),
         interfaces: vec![
-            Interface { name: "lan".into(), device: "br-lan".into(), proto: "static".into(), gateway: false },
-            Interface { name: "wan".into(), device: "wan".into(), proto: "dhcp".into(), gateway: false },
-            Interface { name: "wan2".into(), device: "lan4".into(), proto: "dhcp".into(), gateway: false },
+            Interface { name: "lan".into(), device: "br-lan".into(), proto: "static".into(), gateway: false, metric: 0 },
+            Interface { name: "wan".into(), device: "wan".into(), proto: "dhcp".into(), gateway: false, metric: 0 },
+            Interface { name: "wan2".into(), device: "lan4".into(), proto: "dhcp".into(), gateway: false, metric: 0 },
         ],
         leases: vec![Lease { mac: mac(12), address: ip("192.168.1.57"), name: "esp32-sensor".into() }],
         events: vec![

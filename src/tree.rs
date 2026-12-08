@@ -2,7 +2,7 @@
 //! internet -> (LAN gateway) -> router -> ports and radios -> clients.
 
 use crate::layout::ROWS;
-use crate::model::{format_mac, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
+use crate::model::{format_mac, Interface, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
 use crate::pictures;
 use crate::net::{self, Sides};
 use crate::traffic::{rate_name, Rate};
@@ -94,6 +94,10 @@ pub struct Node {
     /// Number of hidden children of a folded node.
     pub hidden: usize,
     pub children: Vec<Node>,
+    /// Other providers of the router, drawn under its parent with a line of their own.
+    pub feeds: Vec<Node>,
+    /// A provider that carries no traffic: its line to the router is dashed.
+    pub spare: bool,
 }
 
 impl Node {
@@ -116,6 +120,8 @@ impl Node {
             folded: false,
             hidden: 0,
             children: Vec::new(),
+            feeds: Vec::new(),
+            spare: false,
         }
     }
 
@@ -123,7 +129,7 @@ impl Node {
         if self.id == id {
             return Some(self);
         }
-        self.children.iter().find_map(|c| c.find(id))
+        self.children.iter().chain(&self.feeds).find_map(|c| c.find(id))
     }
 }
 
@@ -440,14 +446,44 @@ struct Uplink {
     /// Gateway that is a host inside the LAN.
     lan_gateway: Option<IpAddr>,
     online: bool,
+    /// Place among the providers.
+    place: Place,
+    /// `port` is a way to a provider of its own, not a tunnel on top of one.
+    provider: bool,
+}
+
+/// Providers in a fixed order, whichever of them carries the traffic: by
+/// metric, then "wan" first, then by name.
+type Place = (u32, bool, String);
+
+fn place_of(interface: Option<&Interface>) -> Place {
+    interface.map_or_else(Place::default, |i| (i.metric, i.name != "wan", i.name.clone()))
+}
+
+fn wan_line(device: &str, proto: Option<&str>) -> String {
+    let mut parts = vec!["WAN", device];
+    parts.extend(proto.map(|p| match p {
+        "pppoe" => "PPPoE",
+        "dhcp" => "DHCP",
+        other => other,
+    }));
+    parts.join(" · ")
 }
 
 fn uplink(s: &Snapshot, sides: &Sides) -> Uplink {
+    let other = |description: &str, lan_gateway, online| Uplink {
+        port: None,
+        description: description.into(),
+        lan_gateway,
+        online,
+        place: Place::default(),
+        provider: false,
+    };
     let Some(route) = s.routes.iter().min_by_key(|r| r.metric) else {
-        return Uplink { port: None, description: "no default route".into(), lan_gateway: None, online: false };
+        return other("no default route", None, false);
     };
     if sides.lan.contains(route.device.as_str()) {
-        return Uplink { port: None, description: "LAN".into(), lan_gateway: route.gateway, online: true };
+        return other("LAN", route.gateway, true);
     }
     // netifd names tunnel devices after the interface: pppoe-wan -> wan.
     let interface = s
@@ -471,16 +507,14 @@ fn uplink(s: &Snapshot, sides: &Sides) -> Uplink {
         }
     }
     let link = s.links.iter().find(|l| l.name == device);
-    let mut parts = vec!["WAN".to_string(), device.to_string()];
-    if let Some(proto) = interface.map(|i| i.proto.as_str()) {
-        match proto {
-            "pppoe" => parts.push("PPPoE".into()),
-            "dhcp" => parts.push("DHCP".into()),
-            "static" => parts.push("static".into()),
-            other => parts.push(other.into()),
-        }
+    Uplink {
+        port: link.map(|l| l.name.clone()),
+        description: wan_line(device, interface.map(|i| i.proto.as_str())),
+        lan_gateway: None,
+        online: true,
+        place: place_of(interface),
+        provider: link.is_some_and(|l| l.physical || interface.is_some_and(net::upstream)),
     }
-    Uplink { port: link.map(|l| l.name.clone()), description: parts.join(" · "), lan_gateway: None, online: true }
 }
 
 /// "John's iPhone" -> "john-s-iphone".
@@ -752,6 +786,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
     }
 
     // Other sockets configured towards a provider (a backup WAN), with a cable or without.
+    let mut spares: Vec<(Place, Node)> = Vec::new();
     for link in s.links.iter().filter(|l| l.physical && l.master.is_none() && up.port.as_deref() != Some(&l.name)) {
         let Some(interface) = s.interfaces.iter().find(|i| {
             let on_it = i.device.split('.').next() == Some(link.name.as_str());
@@ -759,12 +794,18 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         }) else {
             continue;
         };
-        let mut node = Node::new(format!("port-{}", link.name), Icon::Port, link.name.clone());
-        node.dimmed = !link.up;
-        node.sub.push(format!("WAN · {}", interface.name));
-        node.sub.push(if link.up { "standby".into() } else { "not connected".into() });
-        router.children.push(node);
+        let mut node = Node::new(format!("port-{}", link.name), Icon::Internet, "Internet");
+        node.dimmed = true;
+        node.spare = true;
+        node.sub.push(wan_line(&link.name, Some(&interface.proto)));
+        node.sub.push(match (link.up, up.online) {
+            (false, _) => "not connected".into(),
+            (true, true) => "standby".into(),
+            (true, false) => "no internet".into(),
+        });
+        spares.push((place_of(Some(interface)), node));
     }
+    spares.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut radios: Vec<&Radio> = s.radios.iter().collect();
     radios.sort_by_key(|r| (r.frequency_mhz, r.ifname.clone()));
@@ -842,6 +883,20 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
 
     let mut internet = Node::new("internet", Icon::Internet, s.provider.as_deref().filter(|_| o.provider).unwrap_or("Internet"));
     internet.dimmed = !up.online;
+    // The main provider stands level with the router, also while a backup does
+    // its work or nothing does.
+    let backup_works = up.provider && spares.first().is_some_and(|(place, _)| *place < up.place);
+    if backup_works || (!up.online && !spares.is_empty()) {
+        let mut main = spares.remove(0).1;
+        main.id = "internet".into();
+        let mut active = std::mem::replace(&mut internet, main);
+        if let Some(port) = up.port.as_ref() {
+            active.id = format!("port-{port}");
+            let at = spares.partition_point(|(place, _)| *place < up.place);
+            spares.insert(at, (up.place.clone(), active));
+        }
+    }
+    router.feeds = spares.into_iter().map(|(_, node)| node).collect();
     router.link = up.description.clone();
     if let Some(traffic) = s.traffic.as_ref().filter(|_| o.traffic) {
         router.rate = traffic.wan;
