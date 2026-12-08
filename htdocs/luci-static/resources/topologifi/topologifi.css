@@ -103,3 +103,4 @@
 #view .tp-layout svg.tp-ports,
 #view .tp-layout .tp-i > svg { background: none !important; border: 0; padding: 0; margin: 0; }
 .tp-layout .tp-choice button { white-space: nowrap; min-width: max-content; }
+.tp-logo { width: 28px; height: 28px; margin-right: 8px; vertical-align: -5px; }

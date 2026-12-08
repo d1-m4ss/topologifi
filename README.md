@@ -1,4 +1,4 @@
-# 🌐 Topologifi
+![Topologifi: a live network map for OpenWrt](docs/brand/topologifi-readme-hero.png)
 
 **A live network map for OpenWrt: internet → router → ports and Wi-Fi → every device, with internet traffic moving
 along the lines. A LuCI page for ARM64 (aarch64) routers.**
@@ -9,35 +9,61 @@ along the lines. A LuCI page for ARM64 (aarch64) routers.**
 [🚀 Install](#install) · [🔄 Update](#update) · [🗑️ Uninstall](#uninstall) · [🖱️ Using it](#️-using-it) ·
 [🔒 Privacy](#-privacy-and-security) · [🔧 How it works](#-how-it-works)
 
-![The map of an invented home network: traffic flows from the internet through the router to the busy devices](docs/topology.svg)
-
-The pictures on this page show an invented network.
-
 ## ✨ Features
 
-| | |
-|---|---|
-| 🗺️ **The whole network at a glance** | internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right; drag, zoom, fold any branch |
-| 🚦 **Live internet traffic** | who is using the connection right now, with moving lines and rates per device, port and uplink |
-| 🧰 **Infrastructure view** | only ports and radios with device counts, a port panel with link speeds, link up/down history |
-| 🏷️ **Labels and filters** | signal, SSID, channel, Wi-Fi rate, wired speed, offline devices, unused ports |
-| 🖼️ **Devices you can recognise** | pictures picked from the host name; rename a device, change its picture or use your own photo |
-| 🔐 **VPN and containers** | Tailscale and WireGuard peers, Docker containers |
-| 🔎 **Find and save** | find a device by name, IP or MAC; save the map as PNG or SVG |
-| ⚠️ **Problems stand out** | weak Wi-Fi (worse than −70 dBm), a gigabit device linked at 100 Mbit/s or less, a backup WAN without a cable |
-| 🆕 **New devices** | marked until you say they are yours |
-| 🪶 **Light** | no daemon: it runs only while the page is open; a 0.7 MB static binary, one picture in about 40 ms on a GL-MT6000 |
-| 🌓 **Light and dark** | follows the LuCI theme |
+🆕 marks what is new in 1.1.
+
+**🗺️ The map**
+
+- Internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right
+- Drag, zoom, fold any branch
+- Live internet traffic: moving lines and rates per device, port and uplink
+- Infrastructure view: ports and radios with device counts, a port panel, link up/down history
+- Tailscale and WireGuard peers, Docker containers
+
+**🔎 Finding and noticing**
+
+- 🆕 Search by name, IP or MAC; the map moves to the device
+- 🆕 New devices are marked until you say they are yours
+- 🆕 Weak Wi-Fi is flagged (worse than −70 dBm)
+- 🆕 A gigabit device linked at 100 Mbit/s or less is flagged: check the cable
+- 🆕 A configured backup WAN is shown, with or without a cable
+- 🆕 Save the map as PNG or SVG, without MAC addresses
+
+**🖼️ Your devices**
+
+- Pictures picked from the host name; rename a device, change its picture or use your own photo
+- Labels and filters: signal, SSID, channel, Wi-Fi rate, wired speed, offline devices, unused ports
+
+**🪶 On the router**
+
+- No daemon: it runs only while the page is open
+- A 0.7 MB static binary, one picture in about 40 ms on a GL-MT6000
+- 🆕 OpenWrt 24.10 as well as 25.12 and newer
+- Light and dark, following the LuCI theme
 
 ## 📸 Screenshots
 
-**Topology**, dark theme:
+The pictures show an invented network.
+
+**The map**: traffic, a new device, a weak signal, a backup WAN without a cable.
 
 ![Topology view in LuCI](docs/screenshots/topology.png)
 
-**Infrastructure**, light theme:
+**Search and a new device**: the found device is framed, its details offer "This is mine".
+
+![Search and device details](docs/screenshots/search.png)
+
+**Infrastructure** (light theme): ports, link history, a slow cable.
 
 ![Infrastructure view in LuCI](docs/screenshots/infrastructure.png)
+
+<details>
+<summary><b>The whole map at once</b></summary>
+
+![The map of an invented home network: traffic flows from the internet through the router to the busy devices](docs/topology.svg)
+
+</details>
 
 ## ✅ Requirements
 

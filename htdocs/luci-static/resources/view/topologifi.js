@@ -66,6 +66,9 @@ return view.extend({
 	handleReset: null,
 
 	render() {
+		/* the tab of this page carries our mark; other LuCI pages keep theirs */
+		document.querySelectorAll('link[rel~="icon"]').forEach((link) => link.remove());
+		document.head.appendChild(E('link', { 'rel': 'icon', 'type': 'image/svg+xml', 'href': L.resource('topologifi/icon.svg') }));
 		let saved = {};
 		try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 		this.show = new Set(saved.show || DEFAULTS);
@@ -223,7 +226,7 @@ return view.extend({
 		this.sheet = E('link', { 'rel': 'stylesheet', 'href': L.resource('topologifi/topologifi.css') });
 		return E('div', {}, [
 			this.sheet,
-			E('h2', {}, _('Topology')),
+			E('h2', {}, [ E('img', { 'class': 'tp-logo', 'src': L.resource('topologifi/icon.svg'), 'alt': '' }), _('Topology') ]),
 			this.layout
 		]);
 	},
