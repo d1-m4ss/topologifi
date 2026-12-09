@@ -760,3 +760,96 @@ fn a_disabled_interface_is_no_backup_uplink() {
     let config = "config interface 'wan2'\n\toption device 'lan4'\n\toption proto 'dhcp'\n\toption disabled '1'\n";
     assert!(topologifi::collect::interfaces(&uci::parse(config)).is_empty());
 }
+
+/// Every node of a placed tree, with its position.
+fn all<'a>(root: &'a layout::Placed<'a>) -> Vec<&'a layout::Placed<'a>> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(p) = stack.pop() {
+        out.push(p);
+        stack.extend(p.children.iter().chain(&p.feeds));
+    }
+    out
+}
+
+#[test]
+fn the_map_can_grow_downwards() {
+    let mut s = home();
+    s.links[3].up = true;
+    for i in 100..130 {
+        s.hosts.push(host(&format!("off-{i}"), &[i], ""));
+    }
+    for i in 60..75 {
+        s.fdb.push(learned(i, "phy1-ap0"));
+    }
+    let t = build(&s, &show("offline,idle"));
+    let l = layout::place_as(&t.root, true);
+    assert!(l.down);
+    let nodes = all(&l.root);
+    for p in &nodes {
+        assert!(p.x + layout::COLUMN / 2 <= l.width && p.y + layout::tall(p.node) <= l.height, "{}", p.node.id);
+        // A level is a row below its parent.
+        assert!(p.children.iter().all(|c| c.y > p.y && c.y == p.children[0].y || p.node.grid), "{}", p.node.id);
+    }
+    // Nothing overlaps: another column of text, or beyond the height of the one above.
+    for (i, a) in nodes.iter().enumerate() {
+        for b in &nodes[i + 1..] {
+            let (upper, lower) = if a.y <= b.y { (a, b) } else { (b, a) };
+            assert!(
+                a.x.abs_diff(b.x) >= layout::COLUMN || lower.y - upper.y >= layout::tall(upper.node),
+                "{} {}",
+                a.node.id,
+                b.node.id
+            );
+        }
+    }
+    // A parent stands over the middle of its children; a grid has at most six in a row.
+    let router = nodes.iter().find(|p| p.node.id == "router").unwrap();
+    let (first, last) = (router.children[0].x, router.children.last().unwrap().x);
+    assert!(first < router.x && router.x < last);
+    let radio = nodes.iter().find(|p| p.node.id == "radio-phy1-ap0").unwrap();
+    assert!(radio.node.grid);
+    let mut columns: Vec<u32> = radio.children.iter().map(|c| c.x).collect();
+    columns.dedup();
+    columns.sort_unstable();
+    columns.dedup();
+    assert!((3..=6).contains(&columns.len()) && radio.children.iter().any(|c| c.y > radio.children[0].y));
+    // The anchor is the router, as it is when growing to the right.
+    assert_eq!((l.anchor_x, l.anchor_y), (router.x, router.y + 26));
+    // The backup provider stands beside the main one, in its row.
+    let backup = &router.feeds[0];
+    assert_eq!((backup.y, backup.x > l.root.x), (l.root.y, true));
+}
+
+#[test]
+fn drawn_downwards_the_lines_run_down() {
+    let mut s = home();
+    s.links[3].up = true;
+    for i in 60..72 {
+        s.fdb.push(learned(i, "phy1-ap0"));
+    }
+    let across = render(&s, &show("signal"));
+    let down = render(&s, &show("signal,down"));
+    assert_ne!(across.svg, down.svg);
+    assert!(down.width > across.width / 2 && down.height < across.height * 2);
+    // Text about the link stands beside the line, and every number is a coordinate.
+    assert!(down.svg.contains("style=\"text-anchor:start\"") && !across.svg.contains("text-anchor:start"));
+    assert!(!down.svg.contains("NaN") && !down.svg.contains("d=\"\""));
+    assert_eq!(down.svg.matches("tp-line tp-spare").count(), 1);
+    assert_eq!(down.svg.matches("data-fold").count(), across.svg.matches("data-fold").count());
+    // The page asks for it by name.
+    assert!(rpc::options("{\"show\":\"down\"}").down && !rpc::options("{}").down);
+}
+
+#[test]
+fn a_folded_node_in_the_last_row_keeps_its_button_inside_the_picture() {
+    let s = home();
+    let t = build(&s, &rpc::options("{\"fold\":\"router,radio-phy1-ap0\"}"));
+    let l = layout::place_as(&t.root, true);
+    let nodes = all(&l.root);
+    let folded: Vec<_> = nodes.iter().filter(|p| p.node.folded).collect();
+    assert!(!folded.is_empty());
+    for p in folded {
+        assert!(p.y + layout::tall(p.node) + 32 <= l.height, "{}", p.node.id);
+    }
+}

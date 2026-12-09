@@ -550,7 +550,7 @@ fn moving_lines_reach_every_column_of_a_grid() {
     let svg = render(&s, &show("traffic")).svg;
     let far = radio.children.iter().filter(|c| c.node.rate.is_some()).max_by_key(|c| c.x).unwrap();
     assert!(far.x > radio.children[0].x);
-    assert!(svg.contains(&format!("H{}V{}\"><animate", far.x, far.y - 1)));
+    assert!(svg.contains(&format!("Q{} {} {} {}\"><animate", far.x, far.y - 7, far.x, far.y - 1)));
 }
 
 #[test]
@@ -563,4 +563,28 @@ fn made_up_addresses_do_not_grow_the_vendor_cache_for_ever() {
     }
     assert!(std::fs::read_to_string(&cache).unwrap().lines().count() <= 800);
     assert_eq!(sources::vendors_from(&database, &cache, &[[0xaa, 0xbb, 0xcc, 0, 0, 1]]).len(), 1);
+}
+
+#[test]
+fn a_vpn_that_carries_everything_shows_the_traffic() {
+    let mut s = home();
+    s.links.push(Link { name: "wg0".into(), mac: None, master: None, up: true, speed_mbps: None, physical: false, peer_mbps: None });
+    s.interfaces.push(Interface { name: "vpn".into(), device: "wg0".into(), proto: "wireguard".into(), gateway: false, metric: 0 });
+    s.routes = vec![DefaultRoute { device: "wg0".into(), gateway: None, metric: 0 }];
+    s.traffic = Some(Traffic { wan: Some((5_000_000, 100_000)), devices: HashMap::new() });
+    s.tunnels = vec![Tunnel {
+        name: "wg0".into(),
+        kind: "WireGuard".into(),
+        peers: vec![Peer { name: "server".into(), address: "default route".into(), system: String::new(), online: true }],
+    }];
+    let rate = "↓ 5.0 Mbit/s ↑ 100 kbit/s";
+    let t = build(&s, &show("traffic,vpn"));
+    assert!(get(&t.root, "net-wg0").sub.iter().any(|l| l == rate));
+    assert!(get(&t.root, "peer-wg0-0").sub.iter().any(|l| l == rate));
+    // The router, the VPN and its peer move.
+    assert!(render(&s, &show("traffic,vpn")).svg.matches("class=\"tp-flow\"").count() >= 3);
+    // A VPN that is not the way out carries nothing of it.
+    s.routes = vec![DefaultRoute { device: "lan5".into(), gateway: None, metric: 0 }];
+    let t = build(&s, &show("traffic,vpn"));
+    assert!(!get(&t.root, "net-wg0").sub.iter().any(|l| l.starts_with('↓')));
 }

@@ -79,6 +79,7 @@ return view.extend({
 			this.show.add('new');
 		this.fold = new Set(saved.fold || []);
 		this.infra = !!saved.infra;
+		this.down = !!saved.down;
 		this.collapsed = !!saved.collapsed;
 		this.unknown = [];
 		this.matches = [];
@@ -141,6 +142,12 @@ return view.extend({
 				this.infra = infra;
 				this.data = null;
 				this.mode();
+				this.change();
+			}),
+			/* a screen that is wide but not tall suits a map that grows downwards */
+			choice([ [ _('Left to right'), _('The map grows to the right') ], [ _('Top to bottom'), _('The map grows downwards') ] ], this.down, (down) => {
+				this.down = down;
+				this.data = null;
 				this.change();
 			}),
 			option('traffic', _('Show internet traffic'), 'tp-switch'),
@@ -270,7 +277,7 @@ return view.extend({
 	store() {
 		try {
 			localStorage.setItem(KEY, JSON.stringify({ v: 2, show: [ ...this.show ], fold: [ ...this.fold ],
-				infra: this.infra, collapsed: this.collapsed }));
+				infra: this.infra, down: this.down, collapsed: this.collapsed }));
 		} catch (e) {}
 	},
 
@@ -404,7 +411,7 @@ return view.extend({
 
 	/* what to ask for, which is also the name of the answer */
 	wanted() {
-		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []) ];
+		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []), ...(this.down ? [ 'down' ] : []) ];
 		return [ [ ...this.fold ].sort().join(','), show.sort().join(',') ];
 	},
 
@@ -528,7 +535,8 @@ return view.extend({
 	},
 
 	/* the whole tree, but not smaller than `min`; if it then does not fit, it
-	   starts at the left edge with the router half way down */
+	   starts at the left edge with the router half way down, or growing
+	   downwards at the top with the router in the middle */
 	fit(min) {
 		if (!this.data)
 			return;
@@ -536,8 +544,14 @@ return view.extend({
 		const exact = Math.min(w / this.data.width, h / this.data.height, 1);
 		this.k = Math.max(exact, min);
 		const width = this.data.width * this.k, height = this.data.height * this.k;
-		this.x = Math.max(0, (w - width) / 2);
-		this.y = height > h ? clamp(h / 2 - this.data.anchor_y * this.k, h - height, 0) : (h - height) / 2;
+		if (this.down) {
+			this.x = width > w ? clamp(w / 2 - this.data.anchor_x * this.k, w - width, 0) : (w - width) / 2;
+			this.y = Math.max(0, (h - height) / 2);
+		}
+		else {
+			this.x = Math.max(0, (w - width) / 2);
+			this.y = height > h ? clamp(h / 2 - this.data.anchor_y * this.k, h - height, 0) : (h - height) / 2;
+		}
 		this.apply();
 	},
 

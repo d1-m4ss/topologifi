@@ -4,14 +4,14 @@
 //! Host names are chosen by whoever joins the network, so every string goes
 //! through [`escape`].
 
-use crate::layout::{Layout, Placed, COLUMN};
+use crate::layout::{link_rows, tall, Layout, Placed, COLUMN, STRAIGHT};
 use crate::pictures;
 use crate::tree::{speed_name, Icon, Node, Socket};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
 /// Square taken by a picture; outline icons are smaller inside it.
-const ICON: u32 = 52;
+pub const ICON: u32 = 52;
 const OUTLINE: u32 = 34;
 /// Where the owner of the router may put pictures of their own devices.
 const OWN_PICTURES: &str = "/luci-static/resources/topologifi/devices/";
@@ -26,6 +26,10 @@ const BUTTON_OUT: u32 = 12;
 const BUTTON_RADIUS: u32 = 11;
 /// Width of the curve that takes another provider's line into the router's.
 const MERGE: u32 = 56;
+/// Going down: the spines of a grid start this far above its first row.
+const GRID_TOP: u32 = 10;
+/// Radius of the rounded turns of the lines of a grid.
+const CORNER: u32 = 14;
 
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -75,33 +79,117 @@ pub fn text_rows(node: &Node) -> u32 {
     (name_lines(&node.label).len() + node.sub.len() + usize::from(node.warn.is_some())) as u32
 }
 
+/// Which way the tree grows. Lines are worked out along the way of growth (`u`:
+/// to the right, or down) and across it (`v`); the frame turns that into x and y.
+#[derive(Clone, Copy)]
+struct Frame {
+    down: bool,
+}
+
+impl Frame {
+    fn xy(self, u: u32, v: u32) -> (u32, u32) {
+        if self.down {
+            (v, u)
+        } else {
+            (u, v)
+        }
+    }
+
+    fn point(self, u: u32, v: u32) -> String {
+        let (x, y) = self.xy(u, v);
+        format!("{x} {y}")
+    }
+
+    fn at(self, u: u32, v: u32) -> String {
+        format!("M{}", self.point(u, v))
+    }
+
+    fn along(self, u: u32) -> String {
+        format!("{}{u}", if self.down { 'V' } else { 'H' })
+    }
+
+    fn curve(self, a: (u32, u32), b: (u32, u32), end: (u32, u32)) -> String {
+        format!("C{} {} {}", self.point(a.0, a.1), self.point(b.0, b.1), self.point(end.0, end.1))
+    }
+
+    /// Where the line of a node leaves it: beside the picture, or below the text.
+    fn exit(self, p: &Placed) -> u32 {
+        if self.down {
+            p.y + tall(p.node) + 4
+        } else {
+            p.x + ICON / 2 + 6
+        }
+    }
+
+    /// Where the line to a node ends, short of its picture.
+    fn entry(self, p: &Placed) -> u32 {
+        if self.down {
+            p.y - 6
+        } else {
+            p.x - ICON / 2 - 6
+        }
+    }
+
+    /// The line of a node, across the way of growth.
+    fn middle(self, p: &Placed) -> u32 {
+        if self.down {
+            p.x
+        } else {
+            p.y + ICON / 2
+        }
+    }
+
+    fn button(self, p: &Placed) -> u32 {
+        if self.down {
+            self.exit(p) + 6 + BUTTON_RADIUS
+        } else {
+            p.x + COLUMN / 2 + BUTTON_OUT
+        }
+    }
+
+    /// Where the curve to a node is done and its straight piece starts, which
+    /// is where the text about the link goes.
+    fn column(self, c: &Placed) -> u32 {
+        if self.down {
+            c.y - 6 - STRAIGHT - 16 * link_rows(c.node)
+        } else {
+            c.x - COLUMN / 2
+        }
+    }
+
+    /// Length of the curve that takes another provider's line into the router's.
+    fn merge(self) -> u32 {
+        if self.down {
+            72
+        } else {
+            MERGE
+        }
+    }
+}
+
 /// From the edge of a picture to the button and on to the edge of the child's.
 struct Branch {
-    /// Height of the parent's line.
+    frame: Frame,
+    /// The parent's line, across the way of growth.
     middle: u32,
     start: u32,
     button: u32,
 }
 
 impl Branch {
-    fn of(p: &Placed) -> Branch {
-        Branch { middle: p.y + ICON / 2, start: p.x + ICON / 2 + 6, button: p.x + COLUMN / 2 + BUTTON_OUT }
+    fn of(p: &Placed, frame: Frame) -> Branch {
+        Branch { frame, middle: frame.middle(p), start: frame.exit(p), button: frame.button(p) }
     }
 
     fn trunk(&self) -> String {
-        format!("M{} {}H{}", self.start, self.middle, self.button)
+        format!("{}{}", self.frame.at(self.start, self.middle), self.frame.along(self.button))
     }
 
     /// An S-curve from the button to `height`, done by the time the column starts.
     fn curve(&self, column: u32, height: u32) -> String {
         let half = self.button + (column - self.button) / 2;
-        format!("C{half} {m} {half} {height} {column} {height}", m = self.middle)
+        self.frame.curve((half, self.middle), (half, height), (column, height))
     }
-}
-
-/// Where the line to a node ends, left of its picture.
-fn entry(p: &Placed) -> u32 {
-    p.x - ICON / 2 - 6
 }
 
 /// Moving dashes towards whatever is using the internet right now. The movement
@@ -122,7 +210,23 @@ fn busy(p: &Placed) -> bool {
 /// What is known about a connection, written along it. With several providers
 /// it goes along the line of the one that carries the traffic.
 fn link_text(out: &mut String, branch: &Branch, parent: &Placed, c: &Placed) {
-    let end = if c.feeds.is_empty() { entry(c) } else { joined(c) };
+    let f = branch.frame;
+    if f.down {
+        // Beside the straight piece of line before the node, from the top.
+        let first = c.node.link.lines().take(1);
+        let side = [c.node.side.as_str()].into_iter().filter(|s| !s.is_empty());
+        for (row, text) in first.chain(side).chain(c.node.link.lines().skip(1)).enumerate() {
+            let _ = write!(
+                out,
+                "<text class=\"tp-link\" style=\"text-anchor:start\" x=\"{}\" y=\"{}\">{}</text>",
+                c.x + 8,
+                f.column(c) + STRAIGHT + 16 * row as u32,
+                escape(text)
+            );
+        }
+        return;
+    }
+    let end = if c.feeds.is_empty() { f.entry(c) } else { f.column(c) - f.merge() };
     let x = (branch.button + BUTTON_RADIUS + end) / 2;
     let active = c.feeds.iter().find(|f| parent.node.spare && !f.node.spare);
     let middle = active.map_or(branch.middle, |f| f.y + ICON / 2);
@@ -134,25 +238,21 @@ fn link_text(out: &mut String, branch: &Branch, parent: &Placed, c: &Placed) {
     }
 }
 
-/// Where the lines of other providers meet the line of a node.
-fn joined(c: &Placed) -> u32 {
-    c.x - COLUMN / 2 - MERGE
-}
-
-/// From each other provider along its own height, then up into the line of `c`.
-fn feeds(out: &mut String, parent: &Placed, c: &Placed) {
+/// From each other provider along its own line, then into the line of `c`.
+fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
     // The dashed ones first, so that the working line lies on top.
     let mut order: Vec<&Placed> = c.feeds.iter().collect();
-    order.sort_by_key(|f| !f.node.spare);
-    for f in order {
-        let (turn, column) = (joined(c), c.x - COLUMN / 2);
-        let (half, from, to) = (turn + MERGE / 2, f.y + ICON / 2, c.y + ICON / 2);
-        let mut d = format!("M{} {from}H{turn}C{half} {from} {half} {to} {column} {to}", f.x + ICON / 2 + 6);
-        if f.node.spare {
+    order.sort_by_key(|o| !o.node.spare);
+    for feed in order {
+        let column = f.column(c);
+        let (turn, half) = (column - f.merge(), column - f.merge() / 2);
+        let (from, to) = (f.middle(feed), f.middle(c));
+        let mut d = format!("{}{}{}", f.at(f.exit(feed), from), f.along(turn), f.curve((half, from), (half, to), (column, to)));
+        if feed.node.spare {
             let _ = write!(out, "<path class=\"tp-line tp-spare\" d=\"{d}\"/>");
             continue;
         }
-        let _ = write!(d, "H{}", entry(c));
+        d.push_str(&f.along(f.entry(c)));
         let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
         if parent.node.spare && busy(c) {
             flow(out, &d);
@@ -160,40 +260,85 @@ fn feeds(out: &mut String, parent: &Placed, c: &Placed) {
     }
 }
 
-fn lines(out: &mut String, p: &Placed) {
-    let branch = Branch::of(p);
+/// To the right: one curve to a rail beside the first column, and a tick per row.
+/// Nothing turns at a right angle.
+fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
+    let first = &p.children[0];
+    let rail = first.x - COLUMN / 2;
+    let to_rail = branch.curve(rail, branch.middle);
+    // The rail runs from where the first tick leaves it to the last tick or hook.
+    let top = first.y + ICON / 2 - CORNER;
+    let bottom = p
+        .children
+        .iter()
+        .map(|c| if c.x == first.x { c.y + ICON / 2 - CORNER } else { c.y - OVER })
+        .max()
+        .unwrap_or(top);
+    let _ = write!(d, "{to_rail}M{rail} {top}V{bottom}");
+    for c in &p.children {
+        let near = c.x == first.x;
+        let middle = c.y + ICON / 2;
+        // Off the rail and on into the picture.
+        let tick = format!("Q{rail} {middle} {} {middle}H{}", rail + CORNER, branch.frame.entry(c));
+        if near {
+            let _ = write!(d, "M{rail} {}{tick}", middle - CORNER);
+        }
+        if busy(c) {
+            let way = if near {
+                format!("V{}{tick}", middle - CORNER)
+            } else {
+                // Farther columns are reached over the pictures in front of them.
+                let hook = format!("H{}Q{} {} {} {}", c.x - (OVER - 1), c.x, c.y - OVER, c.x, c.y - 1);
+                let _ = write!(d, "M{rail} {}{hook}", c.y - OVER);
+                format!("V{}{hook}", c.y - OVER)
+            };
+            moving.push(format!("{}{to_rail}{way}", branch.trunk()));
+        }
+    }
+}
+
+/// Where the spine of the column of a node runs, left of its text.
+fn spine_x(c: &Placed) -> u32 {
+    c.x - COLUMN / 2 - 2
+}
+
+/// Downwards: a curve from the button to the top of a spine down the left of
+/// each column, and a tick from it to every picture. Nothing turns at a right angle.
+fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
+    let top = p.children[0].y - GRID_TOP;
+    let columns: BTreeSet<u32> = p.children.iter().map(spine_x).collect();
+    for s in &columns {
+        let mut column = p.children.iter().filter(|c| spine_x(c) == *s).collect::<Vec<_>>();
+        column.sort_by_key(|c| c.y);
+        // The spine ends in the tick of its lowest picture.
+        let tick = |c: &Placed| format!("Q{s} {} {} {}H{}", c.y + ICON / 2, s + CORNER, c.y + ICON / 2, c.x - ICON / 2 - 6);
+        let down_to = |c: &Placed| format!("V{}{}", c.y + ICON / 2 - CORNER, tick(c));
+        let way = branch.curve(top, *s);
+        let _ = write!(d, "{}{way}{}", branch.frame.at(branch.button, branch.middle), down_to(column[column.len() - 1]));
+        for c in &column[..column.len() - 1] {
+            let _ = write!(d, "M{s} {}{}", c.y + ICON / 2 - CORNER, tick(c));
+        }
+        for c in column.iter().filter(|c| busy(c)) {
+            moving.push(format!("{}{way}{}", branch.trunk(), down_to(c)));
+        }
+    }
+}
+
+fn lines(out: &mut String, f: Frame, p: &Placed) {
+    let branch = Branch::of(p, f);
     if !p.children.is_empty() {
         let mut d = branch.trunk();
         let mut moving = Vec::new();
         if p.node.grid {
-            // One curve to a rail beside the first column, and a tick per row.
-            let first = &p.children[0];
-            let rail = first.x - COLUMN / 2;
-            let lowest = p.children.iter().map(|c| c.y).max().unwrap_or(first.y);
-            let to_rail = branch.curve(rail, branch.middle);
-            let _ = write!(d, "{to_rail}M{rail} {}V{}", first.y + ICON / 2, lowest + ICON / 2);
-            for c in &p.children {
-                let near = c.x == first.x;
-                let middle = c.y + ICON / 2;
-                if near {
-                    let _ = write!(d, "M{rail} {middle}H{}", entry(c));
-                }
-                if busy(c) {
-                    let way = if near {
-                        format!("V{middle}H{}", entry(c))
-                    } else {
-                        // Farther columns are reached over the pictures in front of them.
-                        let way = format!("V{}H{}V{}", c.y - OVER, c.x, c.y - 1);
-                        let _ = write!(d, "M{rail} {}H{}V{}", c.y - OVER, c.x, c.y - 1);
-                        way
-                    };
-                    moving.push(format!("{}{to_rail}{way}", branch.trunk()));
-                }
+            if f.down {
+                grid_down(&branch, p, &mut d, &mut moving);
+            } else {
+                grid_right(&branch, p, &mut d, &mut moving);
             }
         } else {
             for c in &p.children {
-                let to_child = format!("{}H{}", branch.curve(c.x - COLUMN / 2, c.y + ICON / 2), entry(c));
-                let _ = write!(d, "M{} {}{to_child}", branch.button, branch.middle);
+                let to_child = format!("{}{}", branch.curve(f.column(c), f.middle(c)), f.along(f.entry(c)));
+                let _ = write!(d, "{}{to_child}", f.at(branch.button, branch.middle));
                 if busy(c) && !p.node.spare {
                     moving.push(format!("{}{to_child}", branch.trunk()));
                 }
@@ -205,7 +350,7 @@ fn lines(out: &mut String, p: &Placed) {
             flow(out, d);
         }
         for c in &p.children {
-            feeds(out, p, c);
+            feeds(out, f, p, c);
         }
         for c in p.children.iter().filter(|c| !c.node.link.is_empty()) {
             link_text(out, &branch, p, c);
@@ -216,19 +361,18 @@ fn lines(out: &mut String, p: &Placed) {
         button_at(out, p, &branch, &format!("+{}", p.node.hidden));
     }
     for c in &p.children {
-        lines(out, c);
+        lines(out, f, c);
     }
 }
 
 fn button_at(out: &mut String, p: &Placed, branch: &Branch, text: &str) {
+    let (x, y) = branch.frame.xy(branch.button, branch.middle);
     let _ = write!(
         out,
         "<g class=\"tp-fold\" data-fold=\"{}\"><circle cx=\"{x}\" cy=\"{y}\" r=\"{BUTTON_RADIUS}\"/><text x=\"{x}\" y=\"{}\">{}</text></g>",
         escape(&p.node.id),
-        branch.middle + 4,
+        y + 4,
         escape(text),
-        x = branch.button,
-        y = branch.middle,
     );
 }
 
@@ -321,7 +465,7 @@ pub fn draw(layout: &Layout) -> String {
     let mut used = BTreeSet::new();
     symbols(&mut out, &layout.root, &mut used);
     out.push_str("</defs>");
-    lines(&mut out, &layout.root);
+    lines(&mut out, Frame { down: layout.down }, &layout.root);
     nodes(&mut out, &layout.root);
     out.push_str("</svg>");
     out

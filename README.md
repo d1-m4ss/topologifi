@@ -11,15 +11,15 @@ along the lines. A LuCI page for ARM64 (aarch64) routers.**
 
 ## ✨ Features
 
-🆕 marks what is new in 1.1.
+🆕 marks what is new since 1.0.
 
 **🗺️ The map**
 
-- Internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right
+- Internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right, or 🆕 top to bottom for a wide screen
 - Drag, zoom, fold any branch, 🆕 full screen
 - Live internet traffic: moving lines and rates per device, port and uplink
 - Infrastructure view: ports and radios with device counts, a port panel, link up/down history
-- Tailscale and WireGuard peers, Docker containers
+- Tailscale and WireGuard peers, Docker containers; 🆕 a VPN that carries all your traffic shows it
 
 **🔎 Finding and noticing**
 
@@ -164,6 +164,7 @@ Attended Sysupgrade (`owut`) builds images from official packages only, so leave
 - **Find** takes a name, an IP or a MAC address; Enter goes to the next match.
 - **Download** saves the whole map as PNG or SVG.
 - **Full screen** (the last button) gives the map the whole screen; **Esc** or the same button brings the page back.
+- **Left to right / Top to bottom** (above the filters) chooses the direction the map grows; downwards suits a screen that is wide but not tall.
 - A **new** badge marks a device with no static lease that you have neither renamed nor confirmed. Press
   **This is mine** in its details, or **All mine** to accept everything at once.
 

@@ -57,6 +57,7 @@ pub fn options(arguments: &str) -> Options {
             "vpn" => o.vpn = true,
             "provider" => o.provider = true,
             "new" => o.news = true,
+            "down" => o.down = true,
             _ => {}
         }
     }

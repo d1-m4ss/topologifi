@@ -1,9 +1,10 @@
 //! Left-to-right tree layout: every level is a column, siblings are stacked and
 //! a parent stands level with the middle of its children. Each node takes only
 //! the height its own text needs. A `grid` node packs many leaves into a few
-//! columns instead of one tall one.
+//! columns instead of one tall one. For a wide, not so tall screen the same tree
+//! can grow downwards: every level a row, siblings side by side.
 
-use crate::svg::text_rows;
+use crate::svg::{text_rows, ICON};
 use crate::tree::Node;
 
 /// Width of a node: what its text may take.
@@ -40,6 +41,8 @@ pub struct Layout<'a> {
     /// Middle of the router picture, which the page keeps still when the tree changes.
     pub anchor_x: u32,
     pub anchor_y: u32,
+    /// The tree grows downwards, not to the right.
+    pub down: bool,
 }
 
 /// Height of a node with its text and the space to the next one.
@@ -113,10 +116,103 @@ fn router<'a>(p: &'a Placed) -> Option<&'a Placed<'a>> {
     p.children.iter().find_map(router)
 }
 
+/// Width of a node going down: its column and the space beside it.
+pub const CELL: u32 = COLUMN + GRID_GAP;
+/// Between a row of a grid and the next, going down.
+const GRID_ROW: u32 = 20;
+/// Space for the fold button, the curves and the end of the line going down.
+const RISE: u32 = 110;
+/// A straight piece of line before a node, and per line of text beside it.
+pub const STRAIGHT: u32 = 12;
+/// What the fold button of a node going down takes below its text.
+const FOLD_ROOM: u32 = 32;
+
+/// Height of a node going down: its picture and the text below it.
+pub fn tall(node: &Node) -> u32 {
+    ICON + 22 + 16 * (text_rows(node) - 1)
+}
+
+/// Lines of text along the link to a node.
+pub fn link_rows(node: &Node) -> u32 {
+    (node.link.lines().count() + usize::from(!node.side.is_empty())) as u32
+}
+
+/// Distance from the text of a node to the row of its children.
+fn rise(node: &Node) -> u32 {
+    let rows = node.children.iter().map(link_rows).max().unwrap_or(0);
+    let join = if node.children.iter().any(|c| !c.feeds.is_empty()) { JOIN + 10 } else { 0 };
+    RISE + 16 * rows + join
+}
+
+/// A grid going down: this many nodes in a row.
+fn grid_width(count: u32) -> u32 {
+    (f64::from(count) * 2.0).sqrt().ceil().clamp(3.0, 6.0) as u32
+}
+
+/// The tree grows downwards: a level is a row, siblings stand side by side and
+/// a parent is level with the middle of its children. Returns the subtree and
+/// the width it takes, starting at `left`.
+fn walk_down<'a>(node: &'a Node, left: u32, top: u32, bottom: &mut u32) -> (Placed<'a>, u32) {
+    // A folded node has its button below the text.
+    *bottom = (*bottom).max(top + tall(node) + if node.folded { FOLD_ROOM } else { 0 });
+    let alone = |x| Placed { node, x, y: top, children: Vec::new(), feeds: Vec::new() };
+    if node.children.is_empty() {
+        return (alone(left + CELL / 2), CELL);
+    }
+    // The other providers of a child stand in this row and may need more text.
+    let text = node.children.iter().flat_map(|c| &c.feeds).map(tall).fold(tall(node), u32::max);
+    let below = top + text + rise(node);
+    let mut children = Vec::with_capacity(node.children.len());
+    let mut width = 0;
+    let x = if node.grid {
+        let count = node.children.len() as u32;
+        let columns = grid_width(count);
+        let row = node.children.iter().map(tall).max().unwrap_or(0) + GRID_ROW;
+        for (i, child) in node.children.iter().enumerate() {
+            let (line, column) = (i as u32 / columns, i as u32 % columns);
+            let at = left + column * CELL + CELL / 2;
+            let y = below + line * row;
+            *bottom = (*bottom).max(y + tall(child));
+            children.push(Placed { node: child, x: at, y, children: Vec::new(), feeds: Vec::new() });
+        }
+        width = count.min(columns) * CELL;
+        let used = children.len().min(columns as usize);
+        (children[0].x + children[used - 1].x) / 2
+    } else {
+        for child in &node.children {
+            let (placed, w) = walk_down(child, left + width, below, bottom);
+            width += w;
+            children.push(placed);
+        }
+        (children[0].x + children[children.len() - 1].x) / 2
+    };
+    // Other providers stand to the right of this one, in its row.
+    let mut beside = x;
+    for child in &mut children {
+        for feed in &child.node.feeds {
+            beside += CELL;
+            child.feeds.push(Placed { node: feed, x: beside, y: top, children: Vec::new(), feeds: Vec::new() });
+        }
+    }
+    (Placed { node, x, y: top, children, feeds: Vec::new() }, width.max(beside + CELL / 2 - left))
+}
+
 pub fn place(root: &Node) -> Layout<'_> {
-    let mut right = 0;
-    let (placed, height) = walk(root, MARGIN, MARGIN, &mut right);
+    place_as(root, false)
+}
+
+/// `down`: the tree grows downwards instead of to the right.
+pub fn place_as(root: &Node, down: bool) -> Layout<'_> {
+    let (placed, width, height) = if down {
+        let mut bottom = 0;
+        let (placed, width) = walk_down(root, MARGIN, MARGIN, &mut bottom);
+        (placed, width, bottom - MARGIN)
+    } else {
+        let mut right = 0;
+        let (placed, height) = walk(root, MARGIN, MARGIN, &mut right);
+        (placed, right - MARGIN, height)
+    };
     let centre = router(&placed).unwrap_or(&placed);
     let (anchor_x, anchor_y) = (centre.x, centre.y + HALF_PICTURE);
-    Layout { root: placed, width: right + MARGIN, height: height + 2 * MARGIN, anchor_x, anchor_y }
+    Layout { root: placed, width: width + 2 * MARGIN, height: height + 2 * MARGIN, anchor_x, anchor_y, down }
 }

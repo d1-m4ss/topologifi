@@ -32,6 +32,8 @@ pub struct Options {
     pub provider: bool,
     /// Mark devices the owner has not recognised yet.
     pub news: bool,
+    /// The map grows downwards, for a screen that is wider than tall.
+    pub down: bool,
 }
 
 /// Wi-Fi signal below this is worth pointing at.
@@ -450,6 +452,8 @@ struct Uplink {
     place: Place,
     /// `port` is a way to a provider of its own, not a tunnel on top of one.
     provider: bool,
+    /// Device of the default route, which may be a tunnel.
+    device: String,
 }
 
 /// Providers in a fixed order, whichever of them carries the traffic: by
@@ -478,6 +482,7 @@ fn uplink(s: &Snapshot, sides: &Sides) -> Uplink {
         online,
         place: Place::default(),
         provider: false,
+        device: String::new(),
     };
     let Some(route) = s.routes.iter().min_by_key(|r| r.metric) else {
         return other("no default route", None, false);
@@ -514,6 +519,7 @@ fn uplink(s: &Snapshot, sides: &Sides) -> Uplink {
         online: true,
         place: place_of(interface),
         provider: link.is_some_and(|l| l.physical || interface.is_some_and(net::upstream)),
+        device: route.device.clone(),
     }
 }
 
@@ -598,6 +604,14 @@ fn rate_line(rate: Rate) -> String {
 
 fn busy(rate: Rate) -> bool {
     rate.0 + rate.1 >= 1_000
+}
+
+/// Gives a node a rate that is not the sum of what hangs below it.
+fn carry(node: &mut Node, rate: Option<Rate>) {
+    node.rate = rate;
+    if let Some(rate) = rate.filter(|&r| busy(r)) {
+        node.sub.push(rate_line(rate));
+    }
 }
 
 /// A port, radio or switch carries what its devices carry.
@@ -902,6 +916,14 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         router.rate = traffic.wan;
         let text = traffic.wan.map_or_else(|| "measuring…".into(), rate_line);
         router.link = format!("{}\n{text}", router.link);
+        // All of it leaves through a VPN: that network and its peer carry what the uplink does.
+        let tunnel = format!("net-{}", up.device);
+        if let Some(node) = router.children.iter_mut().find(|c| c.id == tunnel) {
+            carry(node, traffic.wan);
+            if let [only] = node.children.as_mut_slice() {
+                carry(only, traffic.wan);
+            }
+        }
     }
     match gateway_node {
         Some(mut gateway) => {
