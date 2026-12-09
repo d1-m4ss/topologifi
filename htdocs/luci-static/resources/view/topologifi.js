@@ -80,6 +80,14 @@ return view.extend({
 		this.fold = new Set(saved.fold || []);
 		this.infra = !!saved.infra;
 		this.down = !!saved.down;
+		/* asked for less motion: the dashes stand still (the picture is drawn without them) */
+		this.calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+		/* the layout stays, so the view keeps its place; Safari before 14 knows only addListener */
+		const calmer = () => this.change();
+		if (this.calm.addEventListener)
+			this.calm.addEventListener('change', calmer);
+		else if (this.calm.addListener)
+			this.calm.addListener(calmer);
 		this.collapsed = !!saved.collapsed;
 		this.unknown = [];
 		this.matches = [];
@@ -411,7 +419,7 @@ return view.extend({
 
 	/* what to ask for, which is also the name of the answer */
 	wanted() {
-		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []), ...(this.down ? [ 'down' ] : []) ];
+		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []), ...(this.down ? [ 'down' ] : []), ...(this.calm.matches ? [ 'still' ] : []) ];
 		return [ [ ...this.fold ].sort().join(','), show.sort().join(',') ];
 	},
 

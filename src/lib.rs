@@ -39,7 +39,8 @@ pub struct Rendered {
 
 pub fn render(snapshot: &Snapshot, options: &Options) -> Rendered {
     let tree = tree::build(snapshot, options);
-    let placed = layout::place_as(&tree.root, options.down);
+    let mut placed = layout::place_as(&tree.root, options.down);
+    placed.still = options.still;
     Rendered {
         svg: svg::draw(&placed),
         width: placed.width,

@@ -58,6 +58,7 @@ pub fn options(arguments: &str) -> Options {
             "provider" => o.provider = true,
             "new" => o.news = true,
             "down" => o.down = true,
+            "still" => o.still = true,
             _ => {}
         }
     }

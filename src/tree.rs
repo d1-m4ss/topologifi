@@ -34,6 +34,8 @@ pub struct Options {
     pub news: bool,
     /// The map grows downwards, for a screen that is wider than tall.
     pub down: bool,
+    /// The dashes stand still: the screen was asked for less motion.
+    pub still: bool,
 }
 
 /// Wi-Fi signal below this is worth pointing at.
@@ -911,6 +913,13 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         }
     }
     router.feeds = spares.into_iter().map(|(_, node)| node).collect();
+    // With several providers, say which of them the default route leaves through.
+    if !router.feeds.is_empty() {
+        let carrier = if internet.spare { router.feeds.iter_mut().find(|n| !n.spare) } else { Some(&mut internet) };
+        if let Some(node) = carrier {
+            node.sub.push("default route".into());
+        }
+    }
     router.link = up.description.clone();
     if let Some(traffic) = s.traffic.as_ref().filter(|_| o.traffic) {
         router.rate = traffic.wan;

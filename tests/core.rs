@@ -653,13 +653,34 @@ fn both_providers_stand_left_of_the_router_and_keep_their_places() {
     assert_eq!((t.root.id.as_str(), t.root.spare, t.root.dimmed), ("internet", true, true));
     assert_eq!(t.root.sub, ["WAN · lan5 · PPPoE", "not connected"]);
     assert!(!get(&t.root, "port-lan4").spare);
-    assert!(get(&t.root, "port-lan4").sub.is_empty());
+    assert_eq!(get(&t.root, "port-lan4").sub, ["default route"]);
     assert_eq!(get(&t.root, "router").link, "WAN · lan4 · DHCP");
     assert_eq!(render(&s, &Options::default()).svg.matches("tp-line tp-spare").count(), 1);
 
     // Folding the router hides the home, not the providers.
     let folded = rpc::options("{\"fold\":\"router\"}");
     assert!(build(&s, &folded).root.find("port-lan4").is_some());
+}
+
+#[test]
+fn with_several_providers_the_one_carrying_the_traffic_says_so() {
+    // One provider only: nothing to tell apart.
+    let mut s = home();
+    s.interfaces.pop();
+    assert!(!build(&s, &Options::default()).root.sub.iter().any(|t| t == "default route"));
+
+    let mut s = home();
+    s.links[3].up = true;
+    let t = build(&s, &Options::default());
+    assert_eq!(t.root.sub.last().map(String::as_str), Some("default route"));
+    assert_eq!(get(&t.root, "port-lan4").sub, ["WAN · lan4 · DHCP", "standby"]);
+    assert!(render(&s, &Options::default()).svg.contains(">default route</text>"));
+
+    // Nothing carries it while no default route exists.
+    s.routes.clear();
+    let t = build(&s, &Options::default());
+    assert!(!t.root.sub.iter().any(|t| t == "default route"));
+    assert!(!get(&t.root, "port-lan4").sub.iter().any(|t| t == "default route"));
 }
 
 #[test]
@@ -699,6 +720,7 @@ fn the_metric_says_which_provider_is_the_main_one() {
     // PPPoE on lan5 carries the traffic although lan4 is preferred: lan4 keeps the first place.
     assert_eq!(t.root.sub, ["WAN · lan4 · DHCP", "standby"]);
     assert!(!get(&t.root, "port-lan5").spare);
+    assert_eq!(get(&t.root, "port-lan5").sub, ["default route"]);
     let config = "config interface 'wan'\n\toption device 'lan5'\n\toption proto 'dhcp'\n\toption metric '20'\n";
     assert_eq!(topologifi::collect::interfaces(&uci::parse(config))[0].metric, 20);
 }

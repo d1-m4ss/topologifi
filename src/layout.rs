@@ -43,6 +43,8 @@ pub struct Layout<'a> {
     pub anchor_y: u32,
     /// The tree grows downwards, not to the right.
     pub down: bool,
+    /// Nothing moves in the picture.
+    pub still: bool,
 }
 
 /// Height of a node with its text and the space to the next one.
@@ -214,5 +216,5 @@ pub fn place_as(root: &Node, down: bool) -> Layout<'_> {
     };
     let centre = router(&placed).unwrap_or(&placed);
     let (anchor_x, anchor_y) = (centre.x, centre.y + HALF_PICTURE);
-    Layout { root: placed, width: width + 2 * MARGIN, height: height + 2 * MARGIN, anchor_x, anchor_y, down }
+    Layout { root: placed, width: width + 2 * MARGIN, height: height + 2 * MARGIN, anchor_x, anchor_y, down, still: false }
 }

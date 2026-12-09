@@ -493,6 +493,18 @@ fn traffic_moves_by_itself() {
     assert!(svg.contains("<animate attributeName=\"stroke-dashoffset\""));
 }
 
+#[test]
+fn a_screen_that_wants_less_motion_gets_the_dashes_without_the_movement() {
+    let mut s = home();
+    s.traffic = Some(Traffic { wan: Some((5_000_000, 0)), devices: HashMap::new() });
+    let moving = render(&s, &show("traffic")).svg;
+    let still = render(&s, &show("traffic,still")).svg;
+    assert!(moving.contains("<animate"));
+    // The dashes stay, so that the way of the traffic is still to be seen.
+    assert!(still.contains("class=\"tp-flow\"") && !still.contains("<animate"));
+    assert!(rpc::options("{\"show\":\"traffic,still\"}").still);
+}
+
 fn temporary(name: &str) -> String {
     let path = std::env::temp_dir().join(format!("topologifi-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);

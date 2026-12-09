@@ -84,6 +84,8 @@ pub fn text_rows(node: &Node) -> u32 {
 #[derive(Clone, Copy)]
 struct Frame {
     down: bool,
+    /// No moving dashes.
+    still: bool,
 }
 
 impl Frame {
@@ -192,15 +194,17 @@ impl Branch {
     }
 }
 
-/// Moving dashes towards whatever is using the internet right now. The movement
-/// is part of the picture: themes stop CSS animations when the system asks for
-/// less motion, and this one was asked for with a checkbox.
-fn flow(out: &mut String, d: &str) {
-    let _ = write!(
-        out,
-        "<path class=\"tp-glow\" d=\"{d}\"/><path class=\"tp-flow\" d=\"{d}\">\
-         <animate attributeName=\"stroke-dashoffset\" from=\"0\" to=\"-16\" dur=\".7s\" repeatCount=\"indefinite\"/></path>"
-    );
+/// Dashes towards whatever is using the internet right now. They move, unless
+/// the screen was asked for less motion (a theme's CSS cannot stop this kind of
+/// animation, so the picture is drawn without it); the dashes then show only
+/// where the traffic goes.
+fn flow(out: &mut String, f: Frame, d: &str) {
+    let motion = if f.still {
+        ""
+    } else {
+        "<animate attributeName=\"stroke-dashoffset\" from=\"0\" to=\"-16\" dur=\".7s\" repeatCount=\"indefinite\"/>"
+    };
+    let _ = write!(out, "<path class=\"tp-glow\" d=\"{d}\"/><path class=\"tp-flow\" d=\"{d}\">{motion}</path>");
 }
 
 fn busy(p: &Placed) -> bool {
@@ -255,7 +259,7 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
         d.push_str(&f.along(f.entry(c)));
         let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
         if parent.node.spare && busy(c) {
-            flow(out, &d);
+            flow(out, f, &d);
         }
     }
 }
@@ -347,7 +351,7 @@ fn lines(out: &mut String, f: Frame, p: &Placed) {
         let class = if p.node.spare { "tp-line tp-spare" } else { "tp-line" };
         let _ = write!(out, "<path class=\"{class}\" d=\"{d}\"/>");
         for d in &moving {
-            flow(out, d);
+            flow(out, f, d);
         }
         for c in &p.children {
             feeds(out, f, p, c);
@@ -465,7 +469,7 @@ pub fn draw(layout: &Layout) -> String {
     let mut used = BTreeSet::new();
     symbols(&mut out, &layout.root, &mut used);
     out.push_str("</defs>");
-    lines(&mut out, Frame { down: layout.down }, &layout.root);
+    lines(&mut out, Frame { down: layout.down, still: layout.still }, &layout.root);
     nodes(&mut out, &layout.root);
     out.push_str("</svg>");
     out

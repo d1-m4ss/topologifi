@@ -27,8 +27,9 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 New devices are marked until you say they are yours
 - 🆕 Weak Wi-Fi is flagged (worse than −70 dBm)
 - 🆕 A gigabit device linked at 100 Mbit/s or less is flagged: check the cable
-- 🆕 A configured backup WAN stands left of the router beside the main one; a dashed line marks the idle one
+- 🆕 A configured backup WAN stands left of the router beside the main one; a dashed line marks the idle one, and "default route" says which one carries the traffic
 - 🆕 Save the map as PNG or SVG, without MAC addresses
+- 🆕 Moving dashes stand still when your system asks for less motion
 
 **🖼️ Your devices**
 
@@ -198,6 +199,7 @@ Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/d
 | weak signal | the Wi-Fi signal is worse than −70 dBm |
 | device can do 1 GbE | the device offers more than the 100 or 10 Mbit/s it got: check the cable |
 | dashed line, standby / not connected | a configured provider the default route does not go through now, with or without a link |
+| default route | with several providers: the one the default route leaves through now |
 | a port with no devices | the link is up, nothing has sent anything recently (a sleeping PC) |
 | +N after an address | the device has N more IPv4 addresses (hover to see them) |
 
