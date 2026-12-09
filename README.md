@@ -32,6 +32,7 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 Moving dashes stand still when your system asks for less motion; an Animated / Paused toggle in the panel (shown only then) lets them move anyway
 - 🆕 Redesigned panel and toolbar: segmented controls, grouped filters, one-click "Clear filters", icon buttons with tooltips and light/dark colours that follow your theme
 - 🆕 Redrawn icons for ports, switches, the internet, Wi-Fi, VPN and containers, in the style of the device pictures
+- 🆕 New pictures to pick for a device (and guessed from its name): TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, smart lock, sensor, single-board computer, desk phone; the picklist is alphabetical
 
 **🖼️ Your devices**
 

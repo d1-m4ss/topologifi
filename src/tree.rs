@@ -61,6 +61,17 @@ pub enum Icon {
     Speaker,
     Watch,
     Console,
+    Streamer,
+    Bulb,
+    Thermostat,
+    Vacuum,
+    Hub,
+    AccessPoint,
+    Appliance,
+    Lock,
+    Sensor,
+    Board,
+    DeskPhone,
     Printer,
     Device,
     Offline,
@@ -225,9 +236,13 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Speaker
     } else if has(&["iphone"]) {
         Icon::Iphone
+    } else if has(&["voip", "yealink", "grandstream", "polycom", "snom", "fanvil", "deskphone", "desk-phone"]) || word(&["sip"]) {
+        Icon::DeskPhone
     } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
         Icon::Phone
-    } else if has(&["tv", "chromecast", "shield", "roku", "kodi"]) {
+    } else if has(&["appletv", "apple-tv", "chromecast", "firetv", "fire-tv", "roku", "mibox", "shield", "kodi"]) {
+        Icon::Streamer
+    } else if has(&["tv"]) {
         Icon::Screen
     } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
         Icon::Camera
@@ -237,12 +252,30 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Console
     } else if has(&["printer", "laserjet", "epson"]) {
         Icon::Printer
+    } else if has(&["bulb", "yeelight", "lifx"]) || word(&["lamp", "light", "wiz"]) {
+        Icon::Bulb
+    } else if has(&["thermostat", "ecobee", "tado", "netatmo", "boiler"]) {
+        Icon::Thermostat
+    } else if has(&["vacuum", "roomba", "roborock", "dreame", "ecovacs", "deebot", "viomi"]) {
+        Icon::Vacuum
+    } else if has(&["homeassistant", "home-assistant", "homebridge", "smartthings", "zigbee", "zwave", "z-wave", "conbee", "deconz", "tradfri", "hubitat"]) || word(&["hub", "hass"]) || has(&["hue-bridge", "philips-hue"]) {
+        Icon::Hub
+    } else if has(&["access-point", "accesspoint", "unifi-ap", "uap-", "extender", "repeater"]) || word(&["ap", "deco", "eero", "orbi", "mesh"]) {
+        Icon::AccessPoint
+    } else if has(&["washer", "washing", "dryer", "dishwasher", "fridge", "refrigerator", "oven", "miele", "electrolux", "whirlpool", "thinq"]) {
+        Icon::Appliance
+    } else if has(&["smartlock", "smart-lock", "doorlock", "door-lock", "nuki", "yale"]) || word(&["lock"]) {
+        Icon::Lock
+    } else if has(&["sensor", "thermometer", "aqara", "airthings", "weather", "co2"]) {
+        Icon::Sensor
+    } else if has(&["raspberry", "orangepi", "odroid", "jetson", "beaglebone", "armbian", "pihole", "pi-hole"]) || word(&["rpi", "rpi3", "rpi4", "rpi5", "pi", "pi3", "pi4", "pi5"]) {
+        Icon::Board
     } else if chip || has(&["macbook", "laptop", "thinkpad", "notebook"]) || n.ends_with("air") {
         Icon::Laptop
     } else if word(&["pc"]) || has(&["mac", "desktop"]) {
         Icon::Computer
     // A wired host with a handful of addresses runs containers or VMs.
-    } else if has(&["nas", "server", "synology", "unraid", "truenas", "proxmox", "qnap", "raspberry"]) || (!wireless && addresses > 3) {
+    } else if has(&["nas", "server", "synology", "unraid", "truenas", "proxmox", "qnap"]) || (!wireless && addresses > 3) {
         Icon::Server
     } else if wireless {
         Icon::Device
@@ -384,7 +417,8 @@ fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
     // A new name picks the picture only if it says what the device is.
     let icon = c.kind.unwrap_or_else(|| {
         let told = given.map(guess).filter(|i| !matches!(i, Icon::Computer | Icon::Device));
-        told.unwrap_or_else(|| guess(hint))
+        // A device with neither a name nor a vendor is not known to be anything.
+        told.unwrap_or_else(|| if hint.is_empty() { Icon::Device } else { guess(hint) })
     });
     let mut node = Node::new(format!("c-{}", mac.replace(':', "")), icon, name);
 
@@ -677,11 +711,13 @@ fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
     node.dimmed = online == 0;
     for (i, peer) in t.peers.iter().enumerate().filter(|(_, p)| p.online || o.offline) {
         let kind = match peer.system.as_str() {
+            // An iPad also says iOS: its name tells it from a phone.
+            "iOS" | "android" if guess_icon(&peer.name, true, 0) == Icon::Tablet => Icon::Tablet,
             "iOS" => Icon::Iphone,
             "android" => Icon::Phone,
             "macOS" => Icon::Laptop,
             "windows" => Icon::Computer,
-            "tvOS" => Icon::Screen,
+            "tvOS" => Icon::Streamer,
             "linux" => Icon::Server,
             "container" => Icon::Device,
             _ => guess_icon(&peer.name, true, 0),

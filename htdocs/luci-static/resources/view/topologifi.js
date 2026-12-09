@@ -15,7 +15,10 @@ const INTERVAL = 5000;
 const SOON = 2200;
 const KEY = 'luci-app-topologifi';
 const DEFAULTS = [ 'signal', 'vpn', 'new' ];
-const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'printer', 'router', 'device' ];
+const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'streamer', 'printer', 'router', 'device', 'bulb', 'thermostat', 'vacuum', 'hub', 'ap', 'appliance', 'lock', 'sensor', 'board', 'deskphone' ];
+/* the picklist reads in alphabetical order of what the owner sees */
+const KIND_NAMES = { ap: 'access point', appliance: 'home appliance', board: 'single-board computer (Raspberry Pi)', bulb: 'light bulb', console: 'game console', deskphone: 'desk phone', hub: 'smart-home hub', lock: 'smart lock', sensor: 'sensor', thermostat: 'thermostat', vacuum: 'robot vacuum', iphone: 'iPhone', plug: 'smart plug', reader: 'e-reader', screen: 'TV or screen', streamer: 'TV box (Apple TV)' };
+const kindName = (k) => KIND_NAMES[k] || k;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /* icons: Lucide, ISC licence, see NOTICE */
@@ -591,7 +594,7 @@ return view.extend({
 			return;
 		const name = E('input', { 'type': 'text', 'maxlength': 40, 'placeholder': _('Automatic name') });
 		name.value = node.getAttribute('data-name') || '';
-		const kind = E('select', {}, [ E('option', { 'value': '' }, _('Automatic picture')), ...KINDS.map((k) => E('option', { 'value': k }, k)) ]);
+		const kind = E('select', {}, [ E('option', { 'value': '' }, _('Automatic picture')), ...KINDS.map((k) => [ k, kindName(k) ]).sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())).map(([ k, label ]) => E('option', { 'value': k }, label)) ]);
 		kind.value = node.getAttribute('data-kind') || '';
 		const save = () => callAlias(id.slice(2), name.value, kind.value).then((r) => {
 			if (r?.error)

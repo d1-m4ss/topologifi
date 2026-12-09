@@ -600,3 +600,17 @@ fn a_vpn_that_carries_everything_shows_the_traffic() {
     let t = build(&s, &show("traffic,vpn"));
     assert!(!get(&t.root, "net-wg0").sub.iter().any(|l| l.starts_with('↓')));
 }
+
+#[test]
+fn an_ipad_in_a_vpn_is_a_tablet_not_a_phone() {
+    let mut s = home();
+    let peer = |name: &str, system: &str| Peer { name: name.into(), address: "100.64.0.9".into(), system: system.into(), online: true };
+    s.tunnels = vec![Tunnel {
+        name: "tailscale0".into(),
+        kind: "Tailscale".into(),
+        peers: vec![peer("ipad-pro-11-4th-gen-wifi", "iOS"), peer("iphone182", "iOS"), peer("galaxy-tab-s9", "android"), peer("honor-magic8-pro", "android")],
+    }];
+    let t = build(&s, &show("vpn"));
+    let kinds: Vec<Icon> = (0..4).map(|i| get(&t.root, &format!("peer-tailscale0-{i}")).icon).collect();
+    assert_eq!(kinds, [Icon::Tablet, Icon::Iphone, Icon::Tablet, Icon::Phone]);
+}

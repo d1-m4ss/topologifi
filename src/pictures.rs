@@ -4,9 +4,10 @@
 use crate::tree::Icon;
 
 /// What the owner may pick for a device.
-pub const CHOICES: [Icon; 16] = [
+pub const CHOICES: [Icon; 27] = [
     Icon::Computer, Icon::Laptop, Icon::Phone, Icon::Iphone, Icon::Tablet, Icon::Reader, Icon::Screen, Icon::Server,
-    Icon::Camera, Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Printer, Icon::Router, Icon::Device,
+    Icon::Camera, Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Streamer, Icon::Printer, Icon::Router, Icon::Device,
+    Icon::Bulb, Icon::Thermostat, Icon::Vacuum, Icon::Hub, Icon::AccessPoint, Icon::Appliance, Icon::Lock, Icon::Sensor, Icon::Board, Icon::DeskPhone,
 ];
 
 /// "phone" -> the phone picture.
@@ -18,6 +19,9 @@ pub const GRADIENTS: &str = concat!(
     "<linearGradient id=\"tpg-screen\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#38bdf8\"/><stop offset=\"1\" stop-color=\"#4f46e5\"/></linearGradient>",
     "<linearGradient id=\"tpg-wall\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f0abfc\"/><stop offset=\"1\" stop-color=\"#6366f1\"/></linearGradient>",
     "<radialGradient id=\"tpg-globe\" cx=\".35\" cy=\".3\" r=\".85\"><stop offset=\"0\" stop-color=\"#7dd3fc\"/><stop offset=\".55\" stop-color=\"#2563eb\"/><stop offset=\"1\" stop-color=\"#1e3a8a\"/></radialGradient>",
+    "<radialGradient id=\"tpg-glow\" cx=\".4\" cy=\".35\" r=\".7\"><stop offset=\"0\" stop-color=\"#fef9c3\"/><stop offset=\".6\" stop-color=\"#fde047\"/><stop offset=\"1\" stop-color=\"#f59e0b\"/></radialGradient>",
+    "<radialGradient id=\"tpg-puck\" cx=\".38\" cy=\".3\" r=\".8\"><stop offset=\"0\" stop-color=\"#fff\"/><stop offset=\".6\" stop-color=\"#e2e8f0\"/><stop offset=\"1\" stop-color=\"#94a3b8\"/></radialGradient>",
+    "<linearGradient id=\"tpg-pcb\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#22c55e\"/><stop offset=\"1\" stop-color=\"#15803d\"/></linearGradient>",
     "<linearGradient id=\"tpg-metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#e5e7eb\"/><stop offset=\"1\" stop-color=\"#8b95a5\"/></linearGradient>",
     "<linearGradient id=\"tpg-dark\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#4b5563\"/><stop offset=\"1\" stop-color=\"#1f2937\"/></linearGradient>",
 );
@@ -116,6 +120,61 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
         Icon::Console => (
             "tpi-console",
             "<path fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".9\" d=\"M13 13h22c8 0 11 16 11 21s-6 6-9 1l-4-5H15l-4 5c-3 5-9 4-9-1s3-21 11-21z\"/><path stroke=\"#e5e7eb\" stroke-width=\"2.400\" d=\"M13 18v8M9 22h8\"/><path stroke=\"#38bdf8\" stroke-width=\"3.500\" stroke-linecap=\"round\" d=\"M33 19h.01M38 24h.01\"/>",
+        ),
+        // A set-top box: a squat dark slab with a status light.
+        Icon::Streamer => (
+            "tpi-streamer",
+            r##"<ellipse cx="24" cy="40" rx="20" ry="3" fill="#000" fill-opacity=".2"/><rect x="5" y="19" width="38" height="19" rx="6" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".9"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8" stroke-linejoin="round" d="M5 22c0-6 4-11 9-11h20c5 0 9 5 9 11z"/><circle cx="24" cy="17" r="2.600" fill="#6b7280" fill-opacity=".55"/><path fill="none" stroke="#e5e7eb" stroke-opacity=".4" stroke-width="1.200" stroke-linecap="round" d="M11 26h26"/><circle cx="24" cy="32" r="1.800" fill="#4ade80"/><path stroke="#6b7280" stroke-width="1.600" stroke-linecap="round" d="M33 32h5"/>"##,
+        ),
+        // A glass bulb on a screw base.
+        Icon::Bulb => (
+            "tpi-bulb",
+            r##"<path fill="url(#tpg-glow)" stroke="#d97706" stroke-width=".8" stroke-linejoin="round" d="M24 4a12.500 12.500 0 0 0-6.500 23.200V31h13v-3.800A12.500 12.500 0 0 0 24 4z"/><path fill="none" stroke="#b45309" stroke-width="1.200" stroke-linecap="round" stroke-linejoin="round" d="M20 26l2-8 2 4 2-4 2 8"/><ellipse cx="19" cy="13" rx="3" ry="5" fill="#fff" fill-opacity=".5" transform="rotate(25 19 13)"/><rect x="17.500" y="31" width="13" height="4.500" rx="1.500" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><rect x="18.500" y="35.500" width="11" height="4" rx="1.500" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><path fill="url(#tpg-dark)" d="M21 39.500h6a3 3 0 0 1-6 0z"/>"##,
+        ),
+        // A round wall dial with a heat arc.
+        Icon::Thermostat => (
+            "tpi-thermostat",
+            r##"<circle cx="24" cy="24" r="20" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><circle cx="24" cy="24" r="14.500" fill="url(#tpg-dark)" stroke="#6b7280" stroke-width=".7"/><path fill="none" stroke="#fb923c" stroke-width="3" stroke-linecap="round" d="M14.500 31.500A11 11 0 1 1 33.500 31.500"/><path stroke="#fff" stroke-width="2" stroke-linecap="round" d="M24 24l5-6"/><circle cx="24" cy="24" r="2.200" fill="#fff"/>"##,
+        ),
+        // A robot cleaner seen from above.
+        Icon::Vacuum => (
+            "tpi-vacuum",
+            r##"<circle cx="24" cy="25" r="19.500" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".9"/><path fill="none" stroke="#e5e7eb" stroke-opacity=".55" stroke-width="1.600" stroke-linecap="round" d="M9.500 17A17 17 0 0 1 38.500 17"/><circle cx="24" cy="25" r="12.500" fill="none" stroke="#6b7280" stroke-width=".8"/><circle cx="24" cy="15.500" r="4.500" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><circle cx="24" cy="31" r="3.200" fill="#4ade80"/><circle cx="24" cy="31" r="3.200" fill="none" stroke="#e5e7eb" stroke-opacity=".6" stroke-width=".8"/>"##,
+        ),
+        // A smart-home bridge: a glossy square with a light ring.
+        Icon::Hub => (
+            "tpi-hub",
+            r##"<rect x="7" y="9" width="34" height="32" rx="10" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><circle cx="24" cy="25" r="10" fill="url(#tpg-dark)"/><circle cx="24" cy="25" r="10" fill="none" stroke="#38bdf8" stroke-width="2.200"/><circle cx="24" cy="25" r="3.200" fill="#7dd3fc"/><path fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.400" stroke-linecap="round" d="M13 14h8"/>"##,
+        ),
+        // A ceiling access point: a flat disc with a status light.
+        Icon::AccessPoint => (
+            "tpi-ap",
+            r##"<ellipse cx="24" cy="42" rx="20" ry="3.500" fill="#000" fill-opacity=".2"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8" d="M4 24v6c0 7 8.500 11 20 11s20-4 20-11v-6z"/><path fill="#000" fill-opacity=".14" d="M4 30c0 7 8.500 11 20 11s20-4 20-11v-3c0 7-8.500 11-20 11S4 34 4 27z"/><ellipse cx="24" cy="24" rx="20" ry="12" fill="url(#tpg-puck)" stroke="#8b95a5" stroke-width=".8"/><ellipse cx="24" cy="24" rx="12.500" ry="7" fill="url(#tpg-puck)" stroke="#cbd5e1" stroke-width="1"/><path fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.600" stroke-linecap="round" d="M9 20c3-4 8-6 14-6"/><ellipse cx="24" cy="25" rx="6.500" ry="3.200" fill="#38bdf8" fill-opacity=".3"/><ellipse cx="24" cy="25" rx="3.500" ry="1.800" fill="#38bdf8"/>"##,
+        ),
+        // A front-loading washing machine.
+        Icon::Appliance => (
+            "tpi-appliance",
+            r##"<rect x="7" y="4" width="34" height="40" rx="5" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><path fill="none" stroke="#8b95a5" stroke-width=".8" d="M7 13h34"/><circle cx="14" cy="8.500" r="2.200" fill="#6b7280"/><rect x="29" y="6.500" width="8" height="4.500" rx="1.200" fill="url(#tpg-dark)"/><circle cx="24" cy="29" r="12" fill="url(#tpg-dark)" stroke="#6b7280" stroke-width="1.200"/><circle cx="24" cy="29" r="8.500" fill="url(#tpg-screen)"/><path fill="#fff" fill-opacity=".45" d="M18 27a7 7 0 0 1 8-4 9 9 0 0 0-8 4z"/>"##,
+        ),
+        // A smart lock: a padlock with a status light.
+        Icon::Lock => (
+            "tpi-lock",
+            r##"<path fill="none" stroke="#cbd5e1" stroke-width="4.500" stroke-linecap="round" d="M15.500 22v-6.500a8.500 8.500 0 0 1 17 0V22"/><rect x="8" y="21" width="32" height="23" rx="6" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".9"/><circle cx="24" cy="30" r="3.500" fill="#e5e7eb"/><path fill="#e5e7eb" d="M22.500 31h3l1 6h-5z"/><circle cx="34" cy="26" r="1.500" fill="#4ade80"/>"##,
+        ),
+        // A temperature sensor: a blue tile with a thermometer.
+        Icon::Sensor => (
+            "tpi-sensor",
+            r##"<rect x="7" y="7" width="34" height="34" rx="10" fill="url(#tpg-screen)" stroke="#93c5fd" stroke-width=".8"/><rect x="20.500" y="12" width="7" height="19" rx="3.500" fill="#fff"/><circle cx="24" cy="32.500" r="5.500" fill="#fff"/><rect x="22.800" y="19" width="2.400" height="13" rx="1.200" fill="#ef4444"/><circle cx="24" cy="32.500" r="3.400" fill="#ef4444"/>"##,
+        ),
+        // A single-board computer: a green board with a chip, a socket and a pin header.
+        Icon::Board => (
+            "tpi-board",
+            r##"<rect x="4" y="9" width="40" height="31" rx="3.500" fill="url(#tpg-pcb)" stroke="#166534" stroke-width=".8"/><rect x="16" y="17" width="14" height="14" rx="1.500" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".7"/><rect x="34" y="13" width="10" height="11" rx="1" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><rect x="34" y="27" width="10" height="9" rx="1" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><path stroke="#fbbf24" stroke-width="1.600" stroke-dasharray="1.600 1.200" d="M8 13h22"/><circle cx="7.500" cy="36.500" r="1.400" fill="#dcfce7"/><circle cx="10.500" cy="36.500" r="1.100" fill="#fbbf24"/><circle cx="13.500" cy="36.500" r="1.100" fill="#4ade80"/>"##,
+        ),
+        // A desk phone with a handset and a keypad.
+        Icon::DeskPhone => (
+            "tpi-deskphone",
+            r##"<path fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".9" stroke-linejoin="round" d="M7 25h34l4 16H3z"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8" stroke-linejoin="round" d="M5 12a3 3 0 0 1 3-3h32a3 3 0 0 1 3 3v3a2.500 2.500 0 0 1-2.500 2.500h-4A2.500 2.500 0 0 1 34 15v-1H14v1a2.500 2.500 0 0 1-2.500 2.500h-4A2.500 2.500 0 0 1 5 15z"/><rect x="29" y="28" width="10" height="5" rx="1" fill="#4ade80" fill-opacity=".8"/><g fill="#e5e7eb"><circle cx="12" cy="30" r="1.300"/><circle cx="17" cy="30" r="1.300"/><circle cx="22" cy="30" r="1.300"/><circle cx="11" cy="35" r="1.300"/><circle cx="16.500" cy="35" r="1.300"/><circle cx="22" cy="35" r="1.300"/></g>"##,
         ),
         Icon::Printer => (
             "tpi-printer",
