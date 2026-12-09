@@ -10,9 +10,8 @@ use crate::tree::{speed_name, Icon, Node, Socket};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-/// Square taken by a picture; outline icons are smaller inside it.
+/// Square taken by a picture.
 pub const ICON: u32 = 52;
-const OUTLINE: u32 = 34;
 /// Where the owner of the router may put pictures of their own devices.
 const OWN_PICTURES: &str = "/luci-static/resources/topologifi/devices/";
 /// Characters of a name per line, and of a line below it: what fits a column.
@@ -427,8 +426,7 @@ fn symbols(out: &mut String, p: &Placed, used: &mut BTreeSet<&'static str>) {
     let icon: Icon = p.node.icon;
     let (id, body) = pictures::symbol(icon);
     if p.node.picture.is_none() && used.insert(id) {
-        let size = if pictures::is_outline(icon) { 24 } else { 48 };
-        let _ = write!(out, "<symbol id=\"{id}\" viewBox=\"0 0 {size} {size}\">{body}</symbol>");
+        let _ = write!(out, "<symbol id=\"{id}\" viewBox=\"0 0 48 48\">{body}</symbol>");
     }
     for c in p.children.iter().chain(&p.feeds) {
         symbols(out, c, used);
@@ -437,7 +435,6 @@ fn symbols(out: &mut String, p: &Placed, used: &mut BTreeSet<&'static str>) {
 
 fn icon(out: &mut String, p: &Placed) {
     let n = p.node;
-    let (class, size) = if pictures::is_outline(n.icon) { ("tp-icon", OUTLINE) } else { ("tp-pic", ICON) };
     if let Some(file) = &n.picture {
         let _ = write!(
             out,
@@ -450,10 +447,10 @@ fn icon(out: &mut String, p: &Placed) {
     }
     let _ = write!(
         out,
-        "<use class=\"{class}\" href=\"#{}\" x=\"{}\" y=\"{}\" width=\"{size}\" height=\"{size}\"/>",
+        "<use class=\"tp-pic\" href=\"#{}\" x=\"{}\" y=\"{}\" width=\"{ICON}\" height=\"{ICON}\"/>",
         pictures::symbol(n.icon).0,
-        p.x - size / 2,
-        p.y + (ICON - size) / 2,
+        p.x - ICON / 2,
+        p.y,
     );
 }
 

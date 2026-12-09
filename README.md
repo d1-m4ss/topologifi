@@ -29,7 +29,9 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 A gigabit device linked at 100 Mbit/s or less is flagged: check the cable
 - 🆕 A configured backup WAN stands left of the router beside the main one; a dashed line marks the idle one, and "default route" says which one carries the traffic
 - 🆕 Save the map as PNG or SVG, without MAC addresses
-- 🆕 Moving dashes stand still when your system asks for less motion
+- 🆕 Moving dashes stand still when your system asks for less motion; an Animated / Paused toggle in the panel (shown only then) lets them move anyway
+- 🆕 Redesigned panel and toolbar: segmented controls, grouped filters, one-click "Clear filters", icon buttons with tooltips and light/dark colours that follow your theme
+- 🆕 Redrawn icons for ports, switches, the internet, Wi-Fi, VPN and containers, in the style of the device pictures
 
 **🖼️ Your devices**
 
@@ -251,5 +253,5 @@ endorsed by Ubiquiti; UniFi is a trademark of Ubiquiti Inc.
 
 ## 📄 License
 
-[Apache-2.0](LICENSE). © 2026 d1-m4ss. Toolbar icons: [Tabler Icons](https://tabler.io/icons), MIT (see
+[Apache-2.0](LICENSE). © 2026 d1-m4ss. Icons: [Lucide](https://lucide.dev), ISC (see
 [NOTICE](NOTICE)).

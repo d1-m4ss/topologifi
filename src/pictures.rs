@@ -1,12 +1,7 @@
-//! Own drawings for every kind of device (48x48), and flat outline icons for
-//! ports and radios. Nothing here is taken from a vendor.
+//! Own drawings (48x48) for every kind of device, port and radio. Nothing here
+//! is taken from a vendor.
 
 use crate::tree::Icon;
-
-/// Outline icons are drawn with the text colour of the theme.
-pub fn is_outline(icon: Icon) -> bool {
-    matches!(icon, Icon::Port | Icon::Wifi | Icon::Switch | Icon::Offline | Icon::Vpn | Icon::Containers)
-}
 
 /// What the owner may pick for a device.
 pub const CHOICES: [Icon; 16] = [
@@ -22,6 +17,7 @@ pub fn by_name(name: &str) -> Option<Icon> {
 pub const GRADIENTS: &str = concat!(
     "<linearGradient id=\"tpg-screen\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#38bdf8\"/><stop offset=\"1\" stop-color=\"#4f46e5\"/></linearGradient>",
     "<linearGradient id=\"tpg-wall\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f0abfc\"/><stop offset=\"1\" stop-color=\"#6366f1\"/></linearGradient>",
+    "<radialGradient id=\"tpg-globe\" cx=\".35\" cy=\".3\" r=\".85\"><stop offset=\"0\" stop-color=\"#7dd3fc\"/><stop offset=\".55\" stop-color=\"#2563eb\"/><stop offset=\"1\" stop-color=\"#1e3a8a\"/></radialGradient>",
     "<linearGradient id=\"tpg-metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#e5e7eb\"/><stop offset=\"1\" stop-color=\"#8b95a5\"/></linearGradient>",
     "<linearGradient id=\"tpg-dark\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#4b5563\"/><stop offset=\"1\" stop-color=\"#1f2937\"/></linearGradient>",
 );
@@ -29,15 +25,39 @@ pub const GRADIENTS: &str = concat!(
 /// Symbol id and its content.
 pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
     match icon {
-        Icon::Port => ("tpi-port", "<path d=\"M3 6h18v10h-4v3H7v-3H3zM8 6v3M11 6v3M14 6v3M17 6v3\"/>"),
-        Icon::Wifi => ("tpi-wifi", "<path d=\"M2 9a15 15 0 0 1 20 0M5.5 12.8a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01\"/>"),
-        Icon::Switch => ("tpi-switch", "<path d=\"M2 8h20v8H2zM6 12h.01M10 12h.01M14 12h.01M18 12h.01\"/>"),
-        Icon::Offline => ("tpi-offline", "<path d=\"M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM5.6 5.6l12.8 12.8\"/>"),
-        Icon::Vpn => ("tpi-vpn", "<path d=\"M12 3l8 3v6c0 5-3.500 8-8 9c-4.500-1-8-4-8-9V6zM9 12l2.200 2.200L15.500 10\"/>"),
-        Icon::Containers => ("tpi-containers", "<path d=\"M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500l8-4.500M12 12v9\"/>"),
+        // A network socket seen from the front: metal plate, dark opening with its latch notch, gold contacts.
+        Icon::Port => (
+            "tpi-port",
+            "<rect x=\"5\" y=\"8\" width=\"38\" height=\"32\" rx=\"5\" fill=\"url(#tpg-metal)\" stroke=\"#8b95a5\" stroke-width=\".7\"/><path fill=\"url(#tpg-dark)\" stroke=\"#111827\" stroke-width=\".7\" d=\"M11 14h26v16h-6v5H17v-5h-6z\"/><path stroke=\"#fbbf24\" stroke-width=\"1.300\" stroke-linecap=\"round\" d=\"M15.200 17v7M17.700 17v7M20.200 17v7M22.700 17v7M25.200 17v7M27.700 17v7M30.200 17v7M32.700 17v7\"/><circle cx=\"13\" cy=\"11\" r=\"1.600\" fill=\"#4ade80\"/><circle cx=\"35\" cy=\"11\" r=\"1.600\" fill=\"#f59e0b\"/>",
+        ),
+        // A radio: the Wi-Fi arcs on a glossy tile.
+        Icon::Wifi => (
+            "tpi-wifi",
+            "<rect x=\"6\" y=\"6\" width=\"36\" height=\"36\" rx=\"10\" fill=\"url(#tpg-screen)\" stroke=\"#93c5fd\" stroke-width=\".8\"/><path fill=\"none\" stroke=\"#fff\" stroke-width=\"3\" stroke-linecap=\"round\" d=\"M12 20a17 17 0 0 1 24 0M16.500 25a10.500 10.500 0 0 1 15 0M21 30a4.500 4.500 0 0 1 6 0\"/><circle cx=\"24\" cy=\"35\" r=\"2.200\" fill=\"#fff\"/>",
+        ),
+        // A flat box with a row of eight sockets and a light under each.
+        Icon::Switch => (
+            "tpi-switch",
+            "<rect x=\"6\" y=\"35\" width=\"7\" height=\"3\" rx=\"1\" fill=\"#4b5563\"/><rect x=\"35\" y=\"35\" width=\"7\" height=\"3\" rx=\"1\" fill=\"#4b5563\"/><path fill=\"url(#tpg-metal)\" stroke=\"#8b95a5\" stroke-width=\".7\" d=\"M5 10h38l3 5H2z\"/><rect x=\"2\" y=\"15\" width=\"44\" height=\"20\" rx=\"3\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".7\"/><path fill=\"#0b0f19\" d=\"M5 19h3.600v5H5zM9.800 19h3.600v5H9.800zM14.600 19h3.600v5h-3.600zM19.400 19h3.600v5h-3.600zM24.200 19h3.600v5h-3.600zM29 19h3.600v5H29zM33.800 19h3.600v5h-3.600zM38.600 19h3.600v5h-3.600z\"/><path stroke=\"#4ade80\" stroke-width=\"2\" stroke-linecap=\"round\" d=\"M6.800 29.500h.01M11.600 29.500h.01M16.400 29.500h.01M21.200 29.500h.01M26 29.500h.01M30.800 29.500h.01M35.600 29.500h.01M40.400 29.500h.01\"/>",
+        ),
+        // Switched off: a dark disc with a power sign.
+        Icon::Offline => (
+            "tpi-offline",
+            "<circle cx=\"24\" cy=\"24\" r=\"20\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".8\"/><path fill=\"none\" stroke=\"#e5e7eb\" stroke-width=\"3\" stroke-linecap=\"round\" d=\"M24 12v11M17.600 17.600a9.050 9.050 0 1 0 12.800 0\"/>",
+        ),
+        // A shield with a padlock.
+        Icon::Vpn => (
+            "tpi-vpn",
+            "<path fill=\"url(#tpg-screen)\" stroke=\"#93c5fd\" stroke-width=\".8\" stroke-linejoin=\"round\" d=\"M24 4l16 6v13c0 10-7 17-16 21C15 40 8 33 8 23V10z\"/><path fill=\"none\" stroke=\"#fff\" stroke-width=\"2.400\" stroke-linecap=\"round\" d=\"M20 23v-3.500a4 4 0 0 1 8 0V23\"/><rect x=\"17\" y=\"23\" width=\"14\" height=\"11\" rx=\"2.500\" fill=\"#fff\"/><circle cx=\"24\" cy=\"28\" r=\"1.800\" fill=\"#4f46e5\"/>",
+        ),
+        // A box seen from a corner: containers and virtual machines.
+        Icon::Containers => (
+            "tpi-containers",
+            "<path fill=\"#3730a3\" stroke=\"#9ca3af\" stroke-width=\".7\" stroke-linejoin=\"round\" d=\"M40 14L24 23v19l16-9z\"/><path fill=\"url(#tpg-screen)\" stroke=\"#9ca3af\" stroke-width=\".7\" stroke-linejoin=\"round\" d=\"M8 14l16 9v19L8 33z\"/><path fill=\"url(#tpg-metal)\" stroke=\"#9ca3af\" stroke-width=\".7\" stroke-linejoin=\"round\" d=\"M24 5l16 9-16 9-16-9z\"/><path stroke=\"#fff\" stroke-opacity=\".45\" stroke-width=\"1.200\" stroke-linecap=\"round\" d=\"M11 17.500l10 5.600\"/>",
+        ),
         Icon::Internet => (
             "tpi-internet",
-            "<circle cx=\"24\" cy=\"24\" r=\"22\" fill=\"#2563eb\"/><path fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" d=\"M24 10a14 14 0 1 0 0 28a14 14 0 1 0 0-28zM10 24h28M24 10c8 8 8 20 0 28M24 10c-8 8-8 20 0 28\"/>",
+            "<circle cx=\"24\" cy=\"24\" r=\"21.500\" fill=\"url(#tpg-globe)\" stroke=\"#93c5fd\" stroke-width=\".8\"/><path fill=\"#86efac\" opacity=\".9\" d=\"M14 12c4-2 8 0 9 3s-3 4-4 7-5 1-7-1-2-7 2-9zM27 20c3-1 7 1 8 4s-1 5-3 7-5-1-6-4 0-6 1-7zM17 31c3 0 6 2 5 5s-4 4-6 2-2-6 1-7z\"/><path fill=\"none\" stroke=\"#fff\" stroke-opacity=\".28\" stroke-width=\".9\" d=\"M24 2.500c-9 6-9 37 0 43M24 2.500c9 6 9 37 0 43M3 24h42\"/><ellipse cx=\"16.500\" cy=\"13\" rx=\"7\" ry=\"3.800\" transform=\"rotate(-32 16.500 13)\" fill=\"#fff\" opacity=\".35\"/>",
         ),
         Icon::Router => (
             "tpi-router",

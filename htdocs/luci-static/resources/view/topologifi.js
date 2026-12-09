@@ -18,27 +18,31 @@ const DEFAULTS = [ 'signal', 'vpn', 'new' ];
 const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'printer', 'router', 'device' ];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/* toolbar icons: Tabler Icons, MIT licence, see NOTICE */
-const FRAME = '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M9 4v16"/>';
-const GLASS = '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>';
+/* icons: Lucide, ISC licence, see NOTICE */
 const ICONS = {
-	hide: FRAME + '<path d="M15 10l-2 2l2 2"/>',
-	show: FRAME + '<path d="M14 10l2 2l-2 2"/>',
-	find: GLASS,
-	refresh: '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
-	router: '<path d="M11.5 12a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0" fill="currentColor"/><path d="M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M12 3l0 2"/><path d="M3 12l2 0"/><path d="M12 19l0 2"/><path d="M19 12l2 0"/>',
-	all: '<path d="M16 4l4 0l0 4"/><path d="M14 10l6 -6"/><path d="M8 20l-4 0l0 -4"/><path d="M4 20l6 -6"/><path d="M16 20l4 0l0 -4"/><path d="M14 14l6 6"/><path d="M8 4l-4 0l0 4"/><path d="M4 4l6 6"/>',
-	closer: GLASS + '<path d="M7 10l6 0"/><path d="M10 7l0 6"/>',
-	farther: GLASS + '<path d="M7 10l6 0"/>',
-	download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>',
-	full: '<path d="M4 8v-2a2 2 0 0 1 2 -2h2"/><path d="M4 16v2a2 2 0 0 0 2 2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M16 20h2a2 2 0 0 0 2 -2v-2"/>',
-	small: '<path d="M15 19v-2a2 2 0 0 1 2 -2h2"/><path d="M15 5v2a2 2 0 0 0 2 2h2"/><path d="M5 15h2a2 2 0 0 1 2 2v2"/><path d="M5 9h2a2 2 0 0 0 2 -2v-2"/>'
+	hide: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+	show: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+	find: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+	refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+	router: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>',
+	all: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
+	closer: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+	farther: '<path d="M5 12h14"/>',
+	download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+	full: '<path d="m15 15 6 6"/><path d="m15 9 6-6"/><path d="M21 16v5h-5"/><path d="M21 8V3h-5"/><path d="M3 16v5h5"/><path d="m3 21 6-6"/><path d="M3 8V3h5"/><path d="M9 9 3 3"/>',
+	small: '<path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8"/><path d="M9 19.8V15m0 0H4.2M9 15l-6 6"/><path d="M15 4.2V9m0 0h4.8M15 9l6-6"/><path d="M9 4.2V9m0 0H4.2M9 9 3 3"/>',
+	right: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+	down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+	pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+	play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+	chevron: '<path d="m6 9 6 6 6-6"/>',
+	reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'
 };
-const icon = (name) => {
+const icon = (name, size = 16) => {
 	const span = document.createElement('span');
 	span.className = 'tp-i';
-	span.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
-		'stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+	span.innerHTML = '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.75" ' +
+		'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
 	return span;
 };
 
@@ -80,10 +84,15 @@ return view.extend({
 		this.fold = new Set(saved.fold || []);
 		this.infra = !!saved.infra;
 		this.down = !!saved.down;
+		this.moving = !!saved.moving;
 		/* asked for less motion: the dashes stand still (the picture is drawn without them) */
 		this.calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 		/* the layout stays, so the view keeps its place; Safari before 14 knows only addListener */
-		const calmer = () => this.change();
+		const calmer = () => {
+			if (this.motion)
+				this.motion.hidden = !this.calm.matches;
+			this.change();
+		};
 		if (this.calm.addEventListener)
 			this.calm.addEventListener('change', calmer);
 		else if (this.calm.addListener)
@@ -99,7 +108,8 @@ return view.extend({
 
 		this.canvas = E('div', { 'class': 'tp-canvas' });
 		this.viewport = E('div', { 'class': 'tp-view' }, [ this.canvas ]);
-		this.status = E('span', { 'class': 'tp-status' }, _('Loading…'));
+		this.status = E('span', { 'class': 'tp-pill', 'role': 'status' }, _('Loading…'));
+		this.alert = E('div', { 'class': 'tp-alert', 'role': 'alert', 'hidden': '' });
 		this.offline = E('em', {});
 		this.ports = E('div', {});
 		this.events = E('div', { 'class': 'tp-events' });
@@ -116,19 +126,36 @@ return view.extend({
 		};
 		/* on a narrow screen the filters start folded, the picture is what matters */
 		const wide = window.innerWidth > 800;
-		const group = (title, content, cls) => E('details', { 'open': wide ? '' : null, 'class': cls || '' }, [ E('summary', {}, title), ...content ]);
-		const button = (label, title, fn) => E('button', { 'type': 'button', 'class': 'btn cbi-button', 'title': title, 'click': fn }, label);
+		const group = (title, content, cls) => E('details', { 'open': wide ? '' : null, 'class': cls || '' }, [ E('summary', {}, [ E('span', {}, title), icon('chevron') ]), ...content ]);
+		const button = (label, title, fn, cls) => E('button', { 'type': 'button', 'class': 'tp-btn ' + (cls || ''), 'title': title, 'click': fn }, label);
 		/* a toolbar button says what it does; on a phone only the icon is left */
 		const tool = (name, label, fn) => button([ icon(name), E('span', { 'class': 'tp-t' }, label) ], label, fn);
+		/* an icon alone is named for those who cannot see it */
+		const bare = (name, label, fn) => {
+			const b = button(icon(name), label, fn);
+			b.setAttribute('aria-label', label);
+			return b;
+		};
 		/* two buttons of which one is pressed */
-		const choice = (labels, current, pick) => {
-			const buttons = labels.map(([ label, title ], i) => button(label, title, () => {
-				buttons.forEach((b, j) => b.classList.toggle('tp-on', i == j));
-				pick(i == 1);
-				this.store();
-			}));
-			buttons[current ? 1 : 0].classList.add('tp-on');
-			return E('div', { 'class': 'tp-choice' }, buttons);
+		const choice = (labels, current, pick, name) => {
+			const press = (on) => buttons.forEach((b, j) => {
+				b.classList.toggle('tp-on', j == on);
+				b.setAttribute('aria-pressed', j == on);
+			});
+			const buttons = labels.map(([ label, title ], i) => {
+				const b = button(label, title, () => {
+					if (b.classList.contains('tp-on'))
+						return;
+					press(i);
+					pick(i == 1);
+					this.store();
+				});
+				if (typeof label != 'string')
+					b.setAttribute('aria-label', title);
+				return b;
+			});
+			press(current ? 1 : 0);
+			return E('div', Object.assign({ 'class': 'tp-seg', 'role': 'group' }, name ? { 'aria-label': name } : {}), buttons);
 		};
 		const clear = () => {
 			this.show = new Set(DEFAULTS);
@@ -141,9 +168,25 @@ return view.extend({
 		this.mine = button('', _('Mark every new device as yours'), () => {
 			if (confirm(_('Mark all new devices as yours (%d)?').format(this.unknown.length)))
 				this.recognise(this.unknown);
-		});
-		this.mine.classList.add('tp-mine');
+		}, 'tp-chip');
 		this.mine.hidden = true;
+
+		/* only for a system that asks for less motion: the dashes may move all the same.
+		   The label tells the state, the icon what a press does. */
+		this.motion = button('', '', () => {
+			this.moving = !this.moving;
+			this.store();
+			this.stir();
+			this.change();
+		}, 'tp-motion');
+		this.stir = () => {
+			const label = this.moving ? _('Animated') : _('Paused');
+			const title = this.moving ? _('The dashes move although the system asks for less motion') : _('The dashes stand still, as the system asks');
+			this.motion.replaceChildren(...(this.moving ? [ E('span', { 'class': 'tp-live' }) ] : []), icon(this.moving ? 'pause' : 'play'), E('span', {}, label));
+			this.motion.title = title;
+			this.motion.setAttribute('aria-pressed', this.moving);
+		};
+		this.stir();
 
 		const panel = E('div', { 'class': 'tp-panel' }, [
 			choice([ [ _('Topology'), '' ], [ _('Infrastructure'), '' ] ], this.infra, (infra) => {
@@ -151,13 +194,16 @@ return view.extend({
 				this.data = null;
 				this.mode();
 				this.change();
-			}),
-			/* a screen that is wide but not tall suits a map that grows downwards */
-			choice([ [ _('Left to right'), _('The map grows to the right') ], [ _('Top to bottom'), _('The map grows downwards') ] ], this.down, (down) => {
-				this.down = down;
-				this.data = null;
-				this.change();
-			}),
+			}, _('View')),
+			E('div', { 'class': 'tp-pair' }, [
+				/* a screen that is wide but not tall suits a map that grows downwards */
+				choice([ [ icon('right'), _('The map grows to the right') ], [ icon('down'), _('The map grows downwards') ] ], this.down, (down) => {
+					this.down = down;
+					this.data = null;
+					this.change();
+				}, _('Map direction')),
+				this.motion
+			]),
 			option('traffic', _('Show internet traffic'), 'tp-switch'),
 			group(_('Device status'), [
 				option('offline', _('Offline'), '', this.offline), option('idle', _('Unused ports')),
@@ -174,9 +220,9 @@ return view.extend({
 			]),
 			group(_('Ports'), [ this.ports ], 'tp-infra-only'),
 			group(_('Link changes'), [ this.events ], 'tp-infra-only'),
-			E('a', { 'href': '#', 'click': (ev) => { ev.preventDefault(); clear(); } }, _('Clear filters')),
-			this.status
+			this.clearer = button([ icon('reset', 14), E('span', {}, _('Clear filters')) ], _('Back to the filters you start with'), clear, 'tp-ghost tp-foot')
 		]);
+		this.tint();
 
 		this.query = E('input', { 'type': 'search', 'placeholder': _('Name, IP or MAC'), 'input': () => this.search(), 'keydown': (ev) => {
 			if (ev.key == 'Enter') {
@@ -199,7 +245,7 @@ return view.extend({
 		const formats = E('div', { 'class': 'tp-menu', 'hidden': '' }, [ 'png', 'svg' ].map((kind) =>
 			button(kind.toUpperCase(), _('Save the map as a %s file').format(kind.toUpperCase()), () => {
 				formats.hidden = true;
-				this.download(kind).catch((e) => this.status.textContent = _('Not saved: %s').format(e.message));
+				this.download(kind).catch((e) => this.say(_('Not saved: %s').format(e.message), true));
 			})));
 		this.sidebar = tool('hide', _('Hide filters'), () => {
 			this.collapsed = !this.collapsed;
@@ -207,8 +253,7 @@ return view.extend({
 			this.mode();
 		});
 
-		this.expand = tool('full', _('Full screen'), () => this.full(!this.layout.classList.contains('tp-full')));
-		this.expand.classList.add('tp-expand');
+		this.expand = bare('full', _('Full screen'), () => this.full(!this.layout.classList.contains('tp-full')));
 		/* Esc and the browser's own button leave full screen too */
 		document.addEventListener('fullscreenchange', () => {
 			if (!document.fullscreenElement && this.layout.classList.contains('tp-full'))
@@ -219,23 +264,33 @@ return view.extend({
 				this.full(false);
 		});
 
+		this.motion.hidden = !this.calm.matches;
 		this.layout = E('div', { 'class': 'tp-layout' }, [
 			panel,
 			E('div', { 'class': 'tp-frame' }, [
+				/* three groups: the filters and search, the view, the data */
 				E('div', { 'class': 'tp-tools' }, [
-					this.sidebar,
-					E('span', { 'class': 'tp-drop' }, [ tool('find', _('Find'), () => finding(find.hidden)), find ]),
-					tool('refresh', _('Refresh'), () => this.refresh()),
-					tool('router', _('Go to router'), () => this.center()),
-					tool('all', _('Whole map'), () => this.fit(0.1)),
-					E('span', { 'class': 'tp-zoom' }, [
-						tool('closer', _('Zoom in'), () => this.zoom(1.25)),
-						tool('farther', _('Zoom out'), () => this.zoom(0.8))
+					E('div', { 'class': 'tp-group' }, [
+						this.sidebar,
+						E('span', { 'class': 'tp-drop' }, [ tool('find', _('Find'), () => finding(find.hidden)), find ])
 					]),
-					E('span', { 'class': 'tp-drop tp-end' }, [ tool('download', _('Download'), () => formats.hidden = !formats.hidden), formats ]),
-					this.expand
+					E('div', { 'class': 'tp-bar', 'role': 'group', 'aria-label': _('View') }, [
+						E('span', { 'class': 'tp-cluster' }, [
+							bare('router', _('Go to router'), () => this.center()),
+							bare('all', _('Whole map'), () => this.fit(0.1))
+						]),
+						E('span', { 'class': 'tp-cluster' }, [
+							bare('farther', _('Zoom out'), () => this.zoom(0.8)),
+							bare('closer', _('Zoom in'), () => this.zoom(1.25))
+						]),
+						E('span', { 'class': 'tp-cluster' }, [ this.expand ])
+					]),
+					E('div', { 'class': 'tp-group' }, [
+						tool('refresh', _('Refresh'), () => this.refresh()),
+						E('span', { 'class': 'tp-drop tp-end' }, [ tool('download', _('Download'), () => formats.hidden = !formats.hidden), formats ])
+					])
 				]),
-				E('div', { 'class': 'tp-stage' }, [ this.viewport, this.card ])
+				E('div', { 'class': 'tp-stage' }, [ this.viewport, this.card, this.alert ])
 			])
 		]);
 
@@ -254,11 +309,15 @@ return view.extend({
 		});
 		requestAnimationFrame(() => this.refresh());
 		this.sheet = E('link', { 'rel': 'stylesheet', 'href': L.resource('topologifi/topologifi.css') });
-		return E('div', {}, [
+		this.page = E('div', { 'class': 'tp-page' }, [
 			this.sheet,
-			E('h2', {}, [ E('img', { 'class': 'tp-logo', 'src': L.resource('topologifi/icon.svg'), 'alt': '' }), _('Topology') ]),
+			E('div', { 'class': 'tp-head' }, [
+				E('h2', {}, [ E('img', { 'class': 'tp-logo', 'src': L.resource('topologifi/icon.svg'), 'alt': '' }), _('Topology') ]),
+				this.status
+			]),
 			this.layout
 		]);
+		return this.page;
 	},
 
 	mode() {
@@ -275,7 +334,8 @@ return view.extend({
 		this.layout.classList.toggle('tp-full', on);
 		const label = on ? _('Exit full screen') : _('Full screen');
 		this.expand.title = label;
-		this.expand.replaceChildren(icon(on ? 'small' : 'full'), E('span', { 'class': 'tp-t' }, label));
+		this.expand.replaceChildren(icon(on ? 'small' : 'full'));
+		this.expand.setAttribute('aria-label', label);
 		if (on)
 			this.layout.requestFullscreen?.().catch(() => {});
 		else if (document.fullscreenElement == this.layout)
@@ -285,7 +345,7 @@ return view.extend({
 	store() {
 		try {
 			localStorage.setItem(KEY, JSON.stringify({ v: 2, show: [ ...this.show ], fold: [ ...this.fold ],
-				infra: this.infra, down: this.down, collapsed: this.collapsed }));
+				infra: this.infra, down: this.down, moving: this.moving, collapsed: this.collapsed }));
 		} catch (e) {}
 	},
 
@@ -405,7 +465,7 @@ return view.extend({
 			this.details(null);
 			this.seen.clear();
 			this.refresh();
-		}).catch((e) => this.status.textContent = _('Not saved: %s').format(e.message));
+		}).catch((e) => this.say(_('Not saved: %s').format(e.message), true));
 	},
 
 	/* light text means a dark theme; checked each time, themes switch live */
@@ -414,17 +474,33 @@ return view.extend({
 		this.probe.fillStyle = getComputedStyle(this.layout).color;
 		this.probe.fillRect(0, 0, 1, 1);
 		const [ r, g, b ] = this.probe.getImageData(0, 0, 1, 1).data;
-		this.layout.classList.toggle('tp-dark', r * 299 + g * 587 + b * 114 > 128000);
+		this.page.classList.toggle('tp-dark', r * 299 + g * 587 + b * 114 > 128000);
 	},
 
 	/* what to ask for, which is also the name of the answer */
+	/* the line beside the title; an error also shows over the map, because a full screen hides the title */
+	say(text, bad) {
+		if (this.status.textContent != text)
+			this.status.textContent = text;
+		this.status.classList.toggle('tp-bad', !!bad);
+		this.alert.textContent = bad ? text : '';
+		this.alert.hidden = !bad;
+	},
+
 	wanted() {
-		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []), ...(this.down ? [ 'down' ] : []), ...(this.calm.matches ? [ 'still' ] : []) ];
+		const show = [ ...this.show, ...(this.infra ? [ 'infra' ] : []), ...(this.down ? [ 'down' ] : []), ...(this.calm.matches && !this.moving ? [ 'still' ] : []) ];
 		return [ [ ...this.fold ].sort().join(','), show.sort().join(',') ];
+	},
+
+	/* the Clear filters button is blue while the filters differ from the ones you start with */
+	tint() {
+		const changed = this.fold.size > 0 || this.show.size != DEFAULTS.length || DEFAULTS.some((key) => !this.show.has(key));
+		this.clearer.classList.toggle('tp-dirty', changed);
 	},
 
 	/* a choice seen before is drawn at once, the fresh one follows */
 	change() {
+		this.tint();
 		const known = this.seen.get(String(this.wanted()));
 		if (known)
 			this.paint(known);
@@ -433,8 +509,8 @@ return view.extend({
 
 	paint(r) {
 		this.update(r);
-		this.status.textContent = _('%d online').format(r.online);
-		this.offline.textContent = '(%d)'.format(r.offline);
+		this.say(_('%d online').format(r.online));
+		this.offline.textContent = '%d'.format(r.offline);
 		this.unknown = r.unknown || [];
 		this.mine.hidden = !this.unknown.length;
 		this.mine.textContent = _('All mine (%d)').format(this.unknown.length);
@@ -469,7 +545,7 @@ return view.extend({
 			if (key == String(this.wanted()))
 				this.paint(r);
 		}).catch((e) => {
-			this.status.textContent = _('Cannot read the topology: %s').format(e.message);
+			this.say(_('Cannot read the topology: %s').format(e.message), true);
 		}).then(() => {
 			this.busy = false;
 			if (this.again) {
