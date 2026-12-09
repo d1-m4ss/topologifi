@@ -146,9 +146,11 @@ pub fn parse_wireguard(dump: &str, names: &HashMap<String, String>, now: u64) ->
             let Some(tunnel) = tunnels.iter_mut().find(|t| t.name == f[0]) else { continue };
             let handshake: u64 = f[5].parse().unwrap_or(0);
             let address = f[4].split(',').next().unwrap_or_default().split('/').next().unwrap_or_default();
-            let number = tunnel.peers.len() + 1;
+            // Named by the start of its public key (not a secret), so that the name the owner
+            // gives it stays with this peer when the list changes.
+            let short: String = f[1].chars().filter(char::is_ascii_alphanumeric).take(6).collect();
             tunnel.peers.push(Peer {
-                name: names.get(f[1]).cloned().unwrap_or_else(|| format!("peer {number}")),
+                name: names.get(f[1]).cloned().unwrap_or_else(|| format!("peer {short}")),
                 address: if address == "0.0.0.0" { "default route".into() } else { address.to_string() },
                 system: String::new(),
                 online: handshake > 0 && now.saturating_sub(handshake) < 180,

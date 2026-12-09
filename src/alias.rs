@@ -55,7 +55,8 @@ pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str) -> Vec<Ali
     let name: String = name.chars().filter(|c| !c.is_control()).take(NAME_LIMIT).collect();
     let name = name.trim().to_string();
     let icon = if pictures::by_name(icon).is_some() { icon.to_string() } else { String::new() };
-    let had = list.iter().any(|a| a.mac == mac);
+    // A VPN peer's stand-in address (first byte 0x0a) is not "recognised": cleared means gone.
+    let had = mac[0] != 0x0a && list.iter().any(|a| a.mac == mac);
     list.retain(|a| a.mac != mac);
     if (had || !name.is_empty() || !icon.is_empty()) && list.len() < COUNT_LIMIT {
         list.push(Alias { mac, name, icon });

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use topologifi::model::*;
 use topologifi::traffic::{self, Sample, Traffic};
-use topologifi::tree::{build, Icon, Node, Options};
+use topologifi::tree::{build, peer_id, peer_mac, Icon, Node, Options};
 use topologifi::{alias, dns, json, render, rpc, sources, uci};
 
 const fn mac(last: u8) -> Mac {
@@ -276,7 +276,7 @@ fn tailscale_and_docker_answers() {
     let t = build(&s, &show("vpn"));
     assert_eq!(get(&t.root, "net-tailscale0").sub, ["1 of 2 online"]);
     assert_eq!(get(&t.root, "net-tailscale0").children.len(), 1, "offline peers only with Offline");
-    assert_eq!(get(&t.root, "peer-tailscale0-1").icon, Icon::Iphone);
+    assert_eq!(get(&t.root, &peer_id("tailscale0", "phone", 0)).icon, Icon::Iphone);
     assert_eq!(build(&s, &show("vpn,offline")).root.find("net-tailscale0").unwrap().children.len(), 2);
     assert!(build(&s, &Options::default()).root.find("net-docker").is_none());
     assert!(get(&build(&s, &show("vpn,infra")).root, "net-docker").children.is_empty());
@@ -592,7 +592,7 @@ fn a_vpn_that_carries_everything_shows_the_traffic() {
     let rate = "↓ 5.0 Mbit/s ↑ 100 kbit/s";
     let t = build(&s, &show("traffic,vpn"));
     assert!(get(&t.root, "net-wg0").sub.iter().any(|l| l == rate));
-    assert!(get(&t.root, "peer-wg0-0").sub.iter().any(|l| l == rate));
+    assert!(get(&t.root, &peer_id("wg0", "server", 0)).sub.iter().any(|l| l == rate));
     // The router, the VPN and its peer move.
     assert!(render(&s, &show("traffic,vpn")).svg.matches("class=\"tp-flow\"").count() >= 3);
     // A VPN that is not the way out carries nothing of it.
@@ -611,6 +611,120 @@ fn an_ipad_in_a_vpn_is_a_tablet_not_a_phone() {
         peers: vec![peer("ipad-pro-11-4th-gen-wifi", "iOS"), peer("iphone182", "iOS"), peer("galaxy-tab-s9", "android"), peer("honor-magic8-pro", "android")],
     }];
     let t = build(&s, &show("vpn"));
-    let kinds: Vec<Icon> = (0..4).map(|i| get(&t.root, &format!("peer-tailscale0-{i}")).icon).collect();
+    let names = ["ipad-pro-11-4th-gen-wifi", "iphone182", "galaxy-tab-s9", "honor-magic8-pro"];
+    let kinds: Vec<Icon> = names.iter().map(|n| get(&t.root, &peer_id("tailscale0", n, 0)).icon).collect();
     assert_eq!(kinds, [Icon::Tablet, Icon::Iphone, Icon::Tablet, Icon::Phone]);
+}
+
+/// Every picture of a grid is joined to the rail, also when nothing moves on it.
+#[test]
+fn every_picture_of_a_grid_is_connected_going_right() {
+    use topologifi::layout::place;
+    let mut s = home();
+    for i in 30..60 {
+        s.fdb.push(FdbEntry { mac: mac(i), port: "phy1-ap0".into(), bridge: "br-lan".into() });
+    }
+    for options in [Options::default(), show("offline"), show("signal")] {
+        let tree = build(&s, &options);
+        let placed = place(&tree.root);
+        let radio = placed.root.children[0].children.iter().find(|c| c.node.id == "radio-phy1-ap0").unwrap();
+        let svg = render(&s, &options).svg;
+        let near = radio.children[0].x;
+        let far: Vec<_> = radio.children.iter().filter(|c| c.x != near).collect();
+        assert!(far.len() > 4, "the grid has several columns");
+        // The rail runs down the left of the first column: "M<rail> <top>V<bottom>".
+        let rail = near - topologifi::layout::COLUMN / 2;
+        let marker = format!("M{rail} ");
+        let rails: Vec<(u32, u32)> = svg
+            .match_indices(&marker)
+            .filter_map(|(i, _)| {
+                let (top, rest) = svg[i + marker.len()..].split_once('V')?;
+                let bottom: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                Some((top.parse().ok()?, bottom.parse().ok()?))
+            })
+            .collect();
+        assert!(!rails.is_empty(), "the rail is drawn");
+        for c in far {
+            let hook = format!("Q{} {} {} {}", c.x, c.y - 7, c.x, c.y - 1);
+            assert!(svg.contains(&hook), "{} stands in a far column and has no line", c.node.id);
+            // The line of the picture must start on the rail, not beside it.
+            let start = c.y - 7;
+            assert!(
+                rails.iter().any(|&(top, bottom)| top <= start && start <= bottom),
+                "{}: its line starts at {start} but the rail only spans {rails:?}",
+                c.node.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_vpn_peer_can_be_given_a_name_and_a_picture() {
+    let mut s = home();
+    let peer = |name: &str| Peer { name: name.into(), address: "100.64.0.9".into(), system: "linux".into(), online: true };
+    s.tunnels = vec![Tunnel { name: "tailscale0".into(), kind: "Tailscale".into(), peers: vec![peer("blackbox"), peer("pass"), peer("pass")] }];
+    let plain = build(&s, &show("vpn"));
+    assert_eq!(get(&plain.root, &peer_id("tailscale0", "blackbox", 0)).icon, Icon::Server);
+    // Two peers of one name stay two nodes.
+    assert_ne!(peer_id("tailscale0", "pass", 0), peer_id("tailscale0", "pass", 1));
+    assert_eq!(get(&plain.root, "net-tailscale0").children.len(), 3);
+
+    s.aliases.push(Alias { mac: peer_mac("tailscale0", "blackbox", 0), name: "Black box".into(), icon: "bulb".into() });
+    let named = build(&s, &show("vpn"));
+    let node = get(&named.root, &peer_id("tailscale0", "blackbox", 0));
+    assert_eq!((node.icon, node.label.as_str()), (Icon::Bulb, "Black box"));
+    assert_eq!(node.alias, Some(("Black box".into(), "bulb".into())));
+    let svg = render(&s, &show("vpn")).svg;
+    assert!(svg.contains(&format!("data-id=\"{}\" data-name=\"Black box\" data-kind=\"bulb\"", peer_id("tailscale0", "blackbox", 0))));
+    // What the page sends is what is stored: twelve hex digits.
+    let digits = peer_id("tailscale0", "blackbox", 0).strip_prefix("peer-").unwrap().to_string();
+    assert_eq!(digits.len(), 12);
+    assert_eq!(format_mac(&peer_mac("tailscale0", "blackbox", 0)).replace(':', ""), digits);
+}
+
+#[test]
+fn an_unnamed_wireguard_peer_keeps_its_name_when_the_list_changes() {
+    let names = HashMap::new();
+    let peer = |key: &str| format!("wg0\t{key}\t(none)\t(none)\t10.8.0.2/32\t0\t0\t0\toff\n");
+    let head = "wg0\tPRIVATEKEY\tPUBLIC\t51820\toff\n";
+    let all = sources::parse_wireguard(&format!("{head}{}{}{}", peer("AAAAAAkey1="), peer("BBBBBBkey2="), peer("CCCCCCkey3=")), &names, 0);
+    let without_first = sources::parse_wireguard(&format!("{head}{}{}", peer("BBBBBBkey2="), peer("CCCCCCkey3=")), &names, 0);
+    let list = |t: &Vec<Tunnel>| t[0].peers.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(list(&all), ["peer AAAAAA", "peer BBBBBB", "peer CCCCCC"]);
+    // Removing the first peer does not move the others' names (and so their saved pictures).
+    assert_eq!(list(&without_first), ["peer BBBBBB", "peer CCCCCC"]);
+}
+
+#[test]
+fn a_peer_tooltip_keeps_the_original_name_and_clearing_forgets_the_peer() {
+    let mut s = home();
+    let peer = |name: &str| Peer { name: name.into(), address: "100.64.0.9".into(), system: "linux".into(), online: true };
+    s.tunnels = vec![Tunnel { name: "tailscale0".into(), kind: "Tailscale".into(), peers: vec![peer("blackbox")] }];
+    let key = peer_mac("tailscale0", "blackbox", 0);
+    s.aliases = alias::change(Vec::new(), key, "Black box", "");
+    let tree = build(&s, &show("vpn"));
+    let node = get(&tree.root, &peer_id("tailscale0", "blackbox", 0));
+    assert_eq!(node.label, "Black box");
+    assert!(node.tooltip.contains("blackbox"), "the Tailscale name stays in the tooltip: {}", node.tooltip);
+    // Clearing both leaves nothing behind: a peer has no "recognised" state.
+    assert!(alias::change(s.aliases.clone(), key, "", "").is_empty());
+}
+
+#[test]
+fn link_text_fits_in_the_picture_going_down() {
+    let mut s = home();
+    let mut devices = HashMap::new();
+    devices.insert(ip("192.168.1.10"), (5_000_000, 100_000));
+    s.traffic = Some(Traffic { wan: Some((100_000, 0)), devices });
+    for fold in ["", "router", "router,radio-phy1-ap0"] {
+        let options = rpc::options(&format!("{{\"show\":\"down,traffic\",\"fold\":\"{fold}\"}}"));
+        let svg = render(&s, &options).svg;
+        let width: u32 = svg.split("width=\"").nth(1).and_then(|r| r.split('"').next()).and_then(|w| w.parse().ok()).unwrap();
+        for text in svg.split("<text class=\"tp-link\"").skip(1) {
+            let x: u32 = text.split(" x=\"").nth(1).and_then(|r| r.split('"').next()).and_then(|v| v.parse().ok()).unwrap();
+            let words = text.split('>').nth(1).and_then(|t| t.split('<').next()).unwrap();
+            let end = x + 7 * words.chars().count() as u32;
+            assert!(end <= width, "fold={fold:?}: the text {words:?} ends at {end} in a picture {width} wide");
+        }
+    }
 }

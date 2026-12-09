@@ -2,11 +2,11 @@
 //! internet -> (LAN gateway) -> router -> ports and radios -> clients.
 
 use crate::layout::ROWS;
-use crate::model::{format_mac, Interface, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
+use crate::model::{format_mac, Alias, Interface, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
 use crate::pictures;
 use crate::net::{self, Sides};
 use crate::traffic::{rate_name, Rate};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 
 #[derive(Default, Clone, Debug)]
@@ -224,13 +224,13 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     // Short words only count whole: "ipc-1234" is an IP camera, not a PC.
     let word = |list: &[&str]| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| list.contains(&w));
-    // "nas" counts as a word, not inside "anastasia".
-    let nas = n.match_indices("nas").any(|(i, _)| {
-        !n[..i].chars().next_back().is_some_and(|c| c.is_ascii_alphabetic()) && !n[i + 3..].chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+    // "nas" is a word of its own or one of a few usual compounds, never inside "anastasia".
+    let nas = n.split(|c: char| !c.is_ascii_alphabetic()).any(|w| {
+        matches!(w, "nas" | "homenas" | "mynas" | "nasbox" | "nasserver" | "officenas" | "backupnas" | "medianas" | "filenas")
     });
     // "m3pro", "m2max": Apple laptops named after their chip.
     let chip = n.starts_with('m') && n.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) && (n.ends_with("pro") || n.ends_with("max"));
-    if has(&["watch"]) {
+    if has(&["applewatch", "apple-watch", "galaxywatch", "galaxy-watch", "smartwatch", "amazfit"]) || word(&["watch"]) {
         Icon::Watch
     } else if has(&["ipad", "tablet", "galaxy-tab"]) {
         Icon::Tablet
@@ -242,11 +242,17 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Iphone
     } else if has(&["voip", "yealink", "grandstream", "polycom", "snom", "fanvil", "deskphone", "desk-phone"]) || word(&["sip"]) {
         Icon::DeskPhone
-    } else if has(&["appletv", "apple-tv", "chromecast", "firetv", "fire-tv", "roku", "mibox", "shield", "kodi"]) {
+    } else if has(&["appletv", "apple-tv", "chromecast", "firetv", "fire-tv", "roku", "mibox", "shield"]) || word(&["kodi"]) {
         Icon::Streamer
     } else if word(&["tv"]) || has(&["smarttv", "androidtv", "bravia", "webos"]) {
         Icon::Screen
-    } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
+    // "Galaxy-Book", "Pixelbook" are laptops, not phones.
+    } else if has(&["galaxy-book", "galaxybook", "magicbook", "redmibook", "pixelbook", "chromebook"]) {
+        Icon::Laptop
+    } else if (has(&["phone"]) && !has(&["headphone", "phonetic", "microphone", "telephone"]))
+        || has(&["pixel", "galaxy", "android", "redmi", "oneplus", "poco"])
+        || word(&["honor"])
+    {
         Icon::Phone
     } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
         Icon::Camera
@@ -260,27 +266,34 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Console
     } else if has(&["printer", "laserjet", "epson"]) {
         Icon::Printer
+    // A computer by name stays one, whatever else the name mentions ("boiler-room-pc").
+    } else if chip || has(&["macbook", "laptop", "thinkpad", "notebook"]) {
+        Icon::Laptop
+    } else if word(&["pc"]) {
+        Icon::Computer
     } else if has(&["thermostat", "ecobee", "boiler"]) || word(&["tado"]) {
         Icon::Thermostat
-    } else if has(&["vacuum", "roomba", "roborock", "dreame", "ecovacs", "deebot", "viomi"]) {
+    } else if has(&["vacuum", "roomba", "roborock", "ecovacs", "deebot", "viomi"]) || word(&["dreame"]) {
         Icon::Vacuum
     } else if has(&["homeassistant", "home-assistant", "homebridge", "smartthings", "zigbee", "zwave", "z-wave", "conbee", "deconz", "tradfri", "hubitat"]) || word(&["hub", "hass"]) || has(&["hue-bridge", "philips-hue"]) {
         Icon::Hub
     } else if has(&["access-point", "accesspoint", "unifi-ap", "uap-", "extender", "repeater"]) || word(&["ap", "deco", "eero", "orbi", "mesh"]) {
         Icon::AccessPoint
-    } else if has(&["washer", "washing", "dryer", "dishwasher", "fridge", "refrigerator", "oven", "miele", "electrolux", "whirlpool", "thinq"]) {
+    } else if has(&["washer", "washing", "dryer", "dishwasher", "fridge", "refrigerator", "miele", "electrolux", "whirlpool", "thinq"]) || word(&["oven"]) {
         Icon::Appliance
-    } else if has(&["smartlock", "smart-lock", "doorlock", "door-lock", "nuki", "yale"]) || word(&["lock"]) {
+    } else if has(&["smartlock", "smart-lock", "doorlock", "door-lock", "nuki"]) || word(&["lock", "yale"]) {
         Icon::Lock
     } else if has(&["sensor", "thermometer", "aqara", "airthings", "weather", "co2"]) {
         Icon::Sensor
     } else if has(&["raspberry", "orangepi", "odroid", "jetson", "beaglebone", "armbian", "pihole", "pi-hole"]) || word(&["rpi", "rpi3", "rpi4", "rpi5", "pi", "pi3", "pi4", "pi5"]) {
         Icon::Board
-    } else if chip || has(&["macbook", "laptop", "thinkpad", "notebook"]) || n.ends_with("air") {
+    // "dmitrys-air" is a MacBook Air; an air purifier or "chair" is not.
+    } else if n.ends_with("-air") && !has(&["philips", "daikin", "dyson", "purif", "cool", "fresh"]) {
         Icon::Laptop
-    } else if word(&["pc"]) || has(&["mac", "desktop"]) {
+    } else if has(&["imac", "macmini", "mac-mini", "macstudio", "mac-studio", "macpro", "mac-pro", "desktop"]) || word(&["mac"]) || n.ends_with("mac") {
         Icon::Computer
-    } else if has(&["tv"]) {
+    // "kitchentv", "tvroom", but not "matvey".
+    } else if n.starts_with("tv") || n.ends_with("tv") {
         Icon::Screen
     // A wired host with a handful of addresses runs containers or VMs.
     } else if nas || has(&["server", "synology", "unraid", "truenas", "proxmox", "qnap"]) || (!wireless && addresses > 3) {
@@ -425,8 +438,11 @@ fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
     // A new name picks the picture only if it says what the device is.
     let icon = c.kind.unwrap_or_else(|| {
         let told = given.map(guess).filter(|i| !matches!(i, Icon::Computer | Icon::Device));
-        // A device with neither a name nor a vendor is not known to be anything.
-        told.unwrap_or_else(|| if hint.is_empty() { Icon::Device } else { guess(hint) })
+        // A device with neither a name nor a vendor is not known to be a computer.
+        told.unwrap_or_else(|| match guess(hint) {
+            Icon::Computer if hint.is_empty() => Icon::Device,
+            icon => icon,
+        })
     });
     let mut node = Node::new(format!("c-{}", mac.replace(':', "")), icon, name);
 
@@ -708,7 +724,26 @@ fn lldp_node(port: &str, neighbour: &Lldp, kids: Vec<Node>) -> Node {
     node
 }
 
-fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
+/// A stable stand-in for the MAC address of a VPN peer or container (they have
+/// none that we see), so that its name and picture are kept like a device's.
+/// `nth` tells apart peers of one name.
+pub fn peer_mac(tunnel: &str, name: &str, nth: usize) -> Mac {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in tunnel.bytes().chain([0]).chain(name.bytes()).chain([0]).chain((nth as u64).to_le_bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let b = hash.to_be_bytes();
+    // Locally administered, so that it is never a real vendor's address.
+    [0x0a, b[3], b[4], b[5], b[6], b[7]]
+}
+
+/// The id of the node of a peer; the part after "peer-" is what the page sends to save a name.
+pub fn peer_id(tunnel: &str, name: &str, nth: usize) -> String {
+    format!("peer-{}", format_mac(&peer_mac(tunnel, name, nth)).replace(':', ""))
+}
+
+fn tunnel_node(t: &Tunnel, o: &Options, aliases: &[Alias]) -> Node {
     let icon = if t.kind == "Docker" { Icon::Containers } else { Icon::Vpn };
     let mut node = Node::new(format!("net-{}", t.name), icon, t.kind.clone());
     let online = t.peers.iter().filter(|p| p.online).count();
@@ -717,8 +752,16 @@ fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
         node.sub.push(t.name.clone());
     }
     node.dimmed = online == 0;
-    for (i, peer) in t.peers.iter().enumerate().filter(|(_, p)| p.online || o.offline) {
-        let kind = match peer.system.as_str() {
+    let mut before: HashMap<&str, usize> = HashMap::new();
+    for peer in &t.peers {
+        let nth = before.entry(peer.name.as_str()).or_default();
+        let (id, alias) = (peer_id(&t.name, &peer.name, *nth), aliases.iter().find(|a| a.mac == peer_mac(&t.name, &peer.name, *nth)));
+        *nth += 1;
+        if !(peer.online || o.offline) {
+            continue;
+        }
+        let given = alias.map(|a| a.name.as_str()).filter(|n| !n.is_empty());
+        let auto = match peer.system.as_str() {
             // An iPad also says iOS: its name tells it from a phone.
             "iOS" | "android" if guess_icon(&peer.name, true, 0) == Icon::Tablet => Icon::Tablet,
             "iOS" => Icon::Iphone,
@@ -730,9 +773,16 @@ fn tunnel_node(t: &Tunnel, o: &Options) -> Node {
             "container" => Icon::Device,
             _ => guess_icon(&peer.name, true, 0),
         };
-        let mut child = Node::new(format!("peer-{}-{i}", t.name), kind, peer.name.clone());
+        // The owner's picture first; a new name picks one only if it says what the device is.
+        let told = given.map(|n| guess_icon(n, true, 0)).filter(|i| !matches!(i, Icon::Computer | Icon::Device));
+        let kind = alias.and_then(|a| pictures::by_name(&a.icon)).or(told).unwrap_or(auto);
+        let mut child = Node::new(id, kind, given.unwrap_or(&peer.name));
+        child.alias = alias.map(|a| (a.name.clone(), a.icon.clone()));
         child.sub.push(peer.address.clone());
-        child.tooltip = format!("{}\n{}\n{}", peer.name, peer.address, peer.system);
+        child.tooltip = match given {
+            Some(name) => format!("{name}\n{}\n{}\n{}", peer.name, peer.address, peer.system),
+            None => format!("{}\n{}\n{}", peer.name, peer.address, peer.system),
+        };
         child.dimmed = !peer.online;
         node.children.push(child);
     }
@@ -906,7 +956,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
     }
 
     if o.vpn {
-        router.children.extend(s.tunnels.iter().filter(|t| !t.peers.is_empty()).map(|t| tunnel_node(t, o)));
+        router.children.extend(s.tunnels.iter().filter(|t| !t.peers.is_empty()).map(|t| tunnel_node(t, o, &s.aliases)));
     }
 
     // Online, but the bridge no longer remembers the port.

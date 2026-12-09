@@ -213,15 +213,47 @@ fn icons_follow_names_and_address_count() {
         ("raspberrypi", Icon::Board),
         ("yealink-t46", Icon::DeskPhone),
         ("macmini", Icon::Computer),
+        ("beethoven-pc", Icon::Computer),
+        ("dreamer-laptop", Icon::Laptop),
+        ("boiler-room-pc", Icon::Computer),
+        ("kodiak", Icon::Computer),
+        ("matvey", Icon::Computer),
+        ("galaxy-book3", Icon::Laptop),
+        ("pixelbook", Icon::Laptop),
+        ("headphones", Icon::Computer),
+        ("AS17Phone", Icon::Phone),
+        ("honorine", Icon::Computer),
+        ("provenance", Icon::Computer),
+        ("yalestown", Icon::Computer),
+        ("watchtower", Icon::Computer),
+        ("coffee-machine", Icon::Computer),
+        ("macro-pad", Icon::Computer),
+        ("dmitrys-air", Icon::Laptop),
+        ("philips-air", Icon::Computer),
+        ("chair", Icon::Computer),
+        ("dmitrys-imac", Icon::Computer),
+        ("apple-watch-anna", Icon::Watch),
+        ("tv-room", Icon::Screen),
+        ("dreame-d10", Icon::Vacuum),
+        ("kodi", Icon::Streamer),
+        ("homenas", Icon::Server),
+        ("mynas", Icon::Server),
+        ("nasbox", Icon::Server),
         ("box", Icon::Computer),
     ] {
         s.hosts[0].name = name.into();
         assert_eq!(icon(&s), expected, "{name}");
     }
+    // Neither a name nor a vendor: not known to be a computer, unless it has many addresses.
+    s.hosts[0].name = String::new();
+    assert_eq!(icon(&s), Icon::Device, "unnamed");
     for last in [5, 6, 7] {
         s.neighbours.push(neighbour(1, &format!("192.168.1.{last}"), true));
     }
+    s.hosts[0].name = "box".into();
     assert_eq!(icon(&s), Icon::Server);
+    s.hosts[0].name = String::new();
+    assert_eq!(icon(&s), Icon::Server, "unnamed with many addresses");
     // An unknown name on Wi-Fi is just a device.
     s.hosts[1].name = "thing-9".into();
     assert_eq!(get(&build(&s, &Options::default()).root, "c-020000000002").icon, Icon::Device);

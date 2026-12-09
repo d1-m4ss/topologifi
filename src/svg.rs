@@ -270,31 +270,26 @@ fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Stri
     let rail = first.x - COLUMN / 2;
     let to_rail = branch.curve(rail, branch.middle);
     // The rail runs from where the first tick leaves it to the last tick or hook.
-    let top = first.y + ICON / 2 - CORNER;
-    let bottom = p
-        .children
-        .iter()
-        .map(|c| if c.x == first.x { c.y + ICON / 2 - CORNER } else { c.y - OVER })
-        .max()
-        .unwrap_or(top);
+    // A picture in a farther column hooks onto the rail above its own row, so the rail
+    // reaches up to the highest hook as well as down to the lowest.
+    let reach = |c: &&Placed| if c.x == first.x { c.y + ICON / 2 - CORNER } else { c.y - OVER };
+    let top = p.children.iter().map(|c| reach(&c)).min().unwrap_or(0);
+    let bottom = p.children.iter().map(|c| reach(&c)).max().unwrap_or(top);
     let _ = write!(d, "{to_rail}M{rail} {top}V{bottom}");
     for c in &p.children {
         let near = c.x == first.x;
         let middle = c.y + ICON / 2;
         // Off the rail and on into the picture.
         let tick = format!("Q{rail} {middle} {} {middle}H{}", rail + CORNER, branch.frame.entry(c));
+        // Farther columns are reached over the pictures in front of them.
+        let hook = format!("H{}Q{} {} {} {}", c.x - (OVER - 1), c.x, c.y - OVER, c.x, c.y - 1);
         if near {
             let _ = write!(d, "M{rail} {}{tick}", middle - CORNER);
+        } else {
+            let _ = write!(d, "M{rail} {}{hook}", c.y - OVER);
         }
         if busy(c) {
-            let way = if near {
-                format!("V{}{tick}", middle - CORNER)
-            } else {
-                // Farther columns are reached over the pictures in front of them.
-                let hook = format!("H{}Q{} {} {} {}", c.x - (OVER - 1), c.x, c.y - OVER, c.x, c.y - 1);
-                let _ = write!(d, "M{rail} {}{hook}", c.y - OVER);
-                format!("V{}{hook}", c.y - OVER)
-            };
+            let way = if near { format!("V{}{tick}", middle - CORNER) } else { format!("V{}{hook}", c.y - OVER) };
             moving.push(format!("{}{to_rail}{way}", branch.trunk()));
         }
     }

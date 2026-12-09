@@ -590,13 +590,14 @@ return view.extend({
 		this.card.replaceChildren(close, ...lines.filter((l) => l).map((l, i) => text('div', l, i ? '' : 'tp-title')));
 
 		const id = node.getAttribute('data-id');
-		if (!id.startsWith('c-'))
+		const owner = id.match(/^(?:c|peer)-([0-9a-f]{12})$/);
+		if (!owner)
 			return;
 		const name = E('input', { 'type': 'text', 'maxlength': 40, 'placeholder': _('Automatic name') });
 		name.value = node.getAttribute('data-name') || '';
 		const kind = E('select', {}, [ E('option', { 'value': '' }, _('Automatic picture')), ...KINDS.map((k) => [ k, kindName(k) ]).sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())).map(([ k, label ]) => E('option', { 'value': k }, label)) ]);
 		kind.value = node.getAttribute('data-kind') || '';
-		const save = () => callAlias(id.slice(2), name.value, kind.value).then((r) => {
+		const save = () => callAlias(owner[1], name.value, kind.value).then((r) => {
 			if (r?.error)
 				throw new Error(r.error);
 			this.details(null);
