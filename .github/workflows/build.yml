@@ -23,10 +23,25 @@ jobs:
           name: topologifi
           path: dist/topologifi
 
+  build-x86:
+    name: test and build (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/tmp/target rust:alpine cargo test --locked
+      - name: Build
+        run: sh tools/build.sh x86_64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: topologifi-x86_64
+          path: dist/topologifi-x86_64
+
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-x86]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,6 +51,10 @@ jobs:
         with:
           name: topologifi
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: topologifi-x86_64
+          path: dist
       - name: Packages for installing by hand
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +63,8 @@ jobs:
           [ "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)" = "$GITHUB_REF_NAME" ] || { echo "tag and version differ"; exit 1; }
           [ "$SIGNING_KEYS" = true ] && [ -f keys/topologifi-opkg.pub ] || { echo "signing keys are missing: see README, For maintainers"; exit 1; }
           mkdir -p out assets
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/bin-in:ro" -v "$PWD/out:/out" alpine:3.25 \
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/bin-in:ro" -v "$PWD/out:/out" \
+            -e X86_64_BINARY=/bin-in/topologifi-x86_64 alpine:3.25 \
             sh /src/tools/build-feed.sh /bin-in/topologifi /out
           cp out/opkg/*/*.ipk assets/
           # the apk file names are the same for every architecture
@@ -56,7 +76,7 @@ jobs:
   feed:
     name: publish the package feeds (GitHub Pages)
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, release]
+    needs: [build, build-x86, release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,6 +92,10 @@ jobs:
         with:
           name: topologifi
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: topologifi-x86_64
+          path: dist
       - name: Build and sign the packages
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
@@ -85,7 +109,7 @@ jobs:
           printf '%s\n' "$APK_SIGN_KEY" > "$RUNNER_TEMP/key/key.pem"
           printf '%s\n' "$USIGN_KEY" > "$RUNNER_TEMP/key/opkg.key"
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/bin-in:ro" -v "$RUNNER_TEMP/key:/key:ro" -v "$PWD/site:/out" \
-            alpine:3.25 sh /src/tools/build-feed.sh /bin-in/topologifi /out /key/key.pem
+            -e X86_64_BINARY=/bin-in/topologifi-x86_64 alpine:3.25 sh /src/tools/build-feed.sh /bin-in/topologifi /out /key/key.pem
           docker run --rm --network none -v "$PWD/tools:/t:ro" -v "$RUNNER_TEMP/key:/key:ro" -v "$PWD/site:/out" \
             openwrt/rootfs:x86-64-24.10.4 sh /t/sign-opkg.sh /out /key/opkg.key
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

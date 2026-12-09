@@ -67,8 +67,8 @@ main() {
 		esac
 	fi
 	case "${DISTRIB_ARCH:-}" in
-		aarch64_*) ;;
-		*) echo "Topologifi is for aarch64 (ARM64) routers only; this one is ${DISTRIB_ARCH:-unknown}."; return 1 ;;
+		aarch64_*|x86_64) ;;
+		*) echo "Topologifi is for aarch64 (ARM64) and x86_64 routers only; this one is ${DISTRIB_ARCH:-unknown}."; return 1 ;;
 	esac
 
 	echo "Adding the package feed ..."

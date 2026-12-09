@@ -2,10 +2,16 @@
 # The package feed from the user's side, in an OpenWrt container: a feed signed
 # with a throwaway key, get.sh, an update to a newer release, removal, and an
 # index signed with a foreign key being refused.
-# usage: sh tools/vm-feed.sh      (builds what it needs; removes its container)
+# usage: sh tools/vm-feed.sh [x86_64]     (builds what it needs; removes its container)
 set -eu
 cd "$(dirname "$0")/.."
+case "${1:-aarch64}" in
+	aarch64) platform=linux/aarch64_generic image=openwrt/rootfs:armsr-armv8-25.12.6 more="" ;;
+	x86_64) platform=linux/amd64 image=openwrt/rootfs:x86-64-25.12.6 more="-e X86_64_BINARY=/src/dist/topologifi-x86_64" ;;
+	*) echo "usage: sh tools/vm-feed.sh [x86_64]" >&2; exit 2 ;;
+esac
 sh tools/build.sh >/dev/null
+[ "${1:-aarch64}" = aarch64 ] || sh tools/build.sh x86_64 >/dev/null
 work=$(mktemp -d "${TMPDIR:-/tmp}/topologifi-feed.XXXXXX")
 trap 'docker rm -f topologifi-feed >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 mkdir -p "$work/key" "$work/other"
@@ -15,7 +21,7 @@ for k in key other; do
 done
 build() { # directory release key
 	mkdir -p "$work/$1"
-	docker run --rm -v "$PWD:/src:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" -e PKG_RELEASE="$2" alpine:3.25 \
+	docker run --rm -v "$PWD:/src:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" -e PKG_RELEASE="$2" $more alpine:3.25 \
 		sh /src/tools/build-feed.sh /src/dist/topologifi /out /key/key.pem
 }
 build v1 1 key
@@ -28,7 +34,7 @@ check() { # description, command run in the container
 	if vm "$2" >/dev/null 2>&1; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi
 }
 docker rm -f topologifi-feed >/dev/null 2>&1 || true
-docker run -d --name topologifi-feed --privileged --platform linux/aarch64_generic openwrt/rootfs:armsr-armv8-25.12.6 sleep 3600 >/dev/null
+docker run -d --name topologifi-feed --privileged --platform "$platform" "$image" sleep 3600 >/dev/null
 docker cp get.sh topologifi-feed:/root/get.sh
 for d in v1 v2 bad; do docker cp "$work/$d" "topologifi-feed:/root/$d"; done
 # the web server of the container plays the part of GitHub Pages

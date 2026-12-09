@@ -1,7 +1,7 @@
 ![Topologifi: a live network map for OpenWrt](docs/brand/topologifi-readme-hero.png)
 
 **A live network map for OpenWrt: internet → router → ports and Wi-Fi → every device, with internet traffic moving
-along the lines. A LuCI page for ARM64 (aarch64) routers.**
+along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 
 [Русская версия](README.ru.md)
 
@@ -68,7 +68,7 @@ The pictures show an invented network.
 ## ✅ Requirements
 
 - OpenWrt **24.10** (`opkg`) or **25.12 and newer** (`apk`), with LuCI.
-- An **ARM64 (aarch64)** router.
+- An **ARM64 (aarch64)** or **x86_64** router (🆕 x86_64 is tested in an emulator only: reports from real hardware are welcome).
 - Tested on a GL.iNet GL-MT6000 (Flint 2). Reports from other routers are welcome.
 
 ## 🚀 Install, update, uninstall
@@ -221,7 +221,7 @@ visible. Close the tab and nothing is left running.
 
 ## 🛠️ For maintainers
 
-Docker on an arm64 host is all that is needed.
+Docker is all that is needed; the other architecture is built under emulation.
 
 ```sh
 sh tools/package.sh      # dist/luci-app-topologifi-<version>.apk and .ipk
@@ -229,6 +229,9 @@ sh tools/vm-test.sh      # end-to-end test in an OpenWrt container
 sh tools/vm-faults.sh    # booting container: cable, network restart, reboot
 sh tools/vm-feed.sh      # apk feed: install, update, remove, foreign signature
 sh tools/vm-opkg.sh      # the same for the opkg feed on OpenWrt 24.10
+
+# x86_64 (vm-test, vm-feed and vm-opkg take the word; build its package with X86_64=1 first)
+X86_64=1 sh tools/package.sh && sh tools/vm-test.sh x86_64
 ```
 
 Unit tests: `cargo test`. Screenshots use the invented network of `examples/demo.rs`.

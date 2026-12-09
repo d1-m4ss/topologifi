@@ -7,7 +7,7 @@
 # Leaves LuCI on http://127.0.0.1:8099 ; remove with: docker rm -f topologifi-vm
 set -eu
 cd "$(dirname "$0")/.."
-apk="$(ls -t dist/luci-app-topologifi-*.apk | head -n1)"
+apk="$(ls -t dist/luci-app-topologifi-*.apk | grep -v _x86_64 | head -n1)"
 vm() { docker exec topologifi-vm sh -c "$1"; }
 fail=0
 check() { # description, command run in the container

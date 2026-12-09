@@ -2,25 +2,30 @@
 # The OpenWrt 24.10 feed from the user's side, in a container: a feed signed with
 # a throwaway key, get.sh, the page's calls, an update to a newer release,
 # removal, and an index signed with a foreign key being refused.
-# usage: sh tools/vm-opkg.sh      (builds what it needs; removes its container
+# usage: sh tools/vm-opkg.sh [x86_64]     (builds what it needs; removes its container
 # unless KEEP=1, which leaves LuCI on http://127.0.0.1:8098, root / topologifi-test)
 set -eu
 cd "$(dirname "$0")/.."
-image=openwrt/rootfs:armsr-armv8-24.10.4
+case "${1:-aarch64}" in
+	aarch64) platform=linux/aarch64_generic image=openwrt/rootfs:armsr-armv8-24.10.4 more="" ;;
+	x86_64) platform=linux/amd64 image=openwrt/rootfs:x86-64-24.10.4 more="-e X86_64_BINARY=/src/dist/topologifi-x86_64" ;;
+	*) echo "usage: sh tools/vm-opkg.sh [x86_64]" >&2; exit 2 ;;
+esac
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 sh tools/build.sh >/dev/null
+[ "${1:-aarch64}" = aarch64 ] || sh tools/build.sh x86_64 >/dev/null
 work=$(mktemp -d "${TMPDIR:-/tmp}/topologifi-opkg.XXXXXX")
 trap '[ "${KEEP:-}" = 1 ] || docker rm -f topologifi-opkg >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 mkdir -p "$work/key" "$work/other"
 for k in key other; do
-	docker run --rm --platform linux/aarch64_generic --network none -v "$work/$k:/key" "$image" \
+	docker run --rm --platform "$platform" --network none -v "$work/$k:/key" "$image" \
 		usign -G -s /key/opkg.key -p /key/opkg.pub
 done
 build() { # directory release key
 	mkdir -p "$work/$1"
-	docker run --rm -v "$PWD:/src:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" -e PKG_RELEASE="$2" -e OPKG_PUB=/key/opkg.pub alpine:3.25 \
+	docker run --rm -v "$PWD:/src:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" -e PKG_RELEASE="$2" -e OPKG_PUB=/key/opkg.pub $more alpine:3.25 \
 		sh /src/tools/build-feed.sh /src/dist/topologifi /out >/dev/null
-	docker run --rm --platform linux/aarch64_generic --network none -v "$PWD/tools:/t:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" "$image" \
+	docker run --rm --platform "$platform" --network none -v "$PWD/tools:/t:ro" -v "$work/$1:/out" -v "$work/$3:/key:ro" "$image" \
 		sh /t/sign-opkg.sh /out /key/opkg.key
 }
 build v1 1 key
@@ -33,7 +38,7 @@ check() { # description, command run in the container
 	if vm "$2" >/dev/null 2>&1; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi
 }
 docker rm -f topologifi-opkg >/dev/null 2>&1 || true
-docker run -d --name topologifi-opkg --privileged --platform linux/aarch64_generic -p 127.0.0.1:8098:80 "$image" sleep 3600 >/dev/null
+docker run -d --name topologifi-opkg --privileged --platform "$platform" -p 127.0.0.1:8098:80 "$image" sleep 3600 >/dev/null
 docker cp get.sh topologifi-opkg:/root/get.sh
 for d in v1 v2 bad; do docker cp "$work/$d" "topologifi-opkg:/root/$d"; done
 # no procd here; a second web server plays the part of GitHub Pages

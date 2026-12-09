@@ -84,7 +84,7 @@ sleep 1
 /sbin/rpcd -s /var/run/ubus/ubus.sock >/var/log/rpcd.log 2>&1 &
 sleep 1
 
-echo aarch64_cortex-a53 >> /etc/apk/arch
+grep -qx "${ARCH:-aarch64_cortex-a53}" /etc/apk/arch || echo "${ARCH:-aarch64_cortex-a53}" >> /etc/apk/arch
 reload() { kill -HUP "$(pidof rpcd)"; sleep 2; }
 render() { ubus call topologifi render "$1"; }
 
