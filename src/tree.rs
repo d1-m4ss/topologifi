@@ -220,10 +220,14 @@ pub fn channel(frequency_mhz: u32) -> Option<u32> {
 
 /// A picture from the host name; `addresses` is the number of IPv4 addresses.
 fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
-    let n = name.to_ascii_lowercase();
+    let n = name.to_ascii_lowercase().replace([' ', '_'], "-");
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     // Short words only count whole: "ipc-1234" is an IP camera, not a PC.
     let word = |list: &[&str]| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| list.contains(&w));
+    // "nas" counts as a word, not inside "anastasia".
+    let nas = n.match_indices("nas").any(|(i, _)| {
+        !n[..i].chars().next_back().is_some_and(|c| c.is_ascii_alphabetic()) && !n[i + 3..].chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+    });
     // "m3pro", "m2max": Apple laptops named after their chip.
     let chip = n.starts_with('m') && n.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) && (n.ends_with("pro") || n.ends_with("max"));
     if has(&["watch"]) {
@@ -238,14 +242,16 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Iphone
     } else if has(&["voip", "yealink", "grandstream", "polycom", "snom", "fanvil", "deskphone", "desk-phone"]) || word(&["sip"]) {
         Icon::DeskPhone
-    } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
-        Icon::Phone
     } else if has(&["appletv", "apple-tv", "chromecast", "firetv", "fire-tv", "roku", "mibox", "shield", "kodi"]) {
         Icon::Streamer
-    } else if has(&["tv"]) {
+    } else if word(&["tv"]) || has(&["smarttv", "androidtv", "bravia", "webos"]) {
         Icon::Screen
+    } else if has(&["phone", "pixel", "galaxy", "android", "redmi", "oneplus", "honor", "poco"]) {
+        Icon::Phone
     } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
         Icon::Camera
+    } else if has(&["smartplug"]) || word(&["plug"]) {
+        Icon::Plug
     } else if has(&["bulb", "yeelight", "lifx"]) || word(&["lamp", "light", "wiz"]) {
         Icon::Bulb
     } else if has(&["tasmota", "shelly", "sonoff", "smartplug", "esp32", "esp8266", "espressif", "tuya"]) || word(&["plug", "esp"]) {
@@ -274,8 +280,10 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Laptop
     } else if word(&["pc"]) || has(&["mac", "desktop"]) {
         Icon::Computer
+    } else if has(&["tv"]) {
+        Icon::Screen
     // A wired host with a handful of addresses runs containers or VMs.
-    } else if has(&["nas", "server", "synology", "unraid", "truenas", "proxmox", "qnap"]) || (!wireless && addresses > 3) {
+    } else if nas || has(&["server", "synology", "unraid", "truenas", "proxmox", "qnap"]) || (!wireless && addresses > 3) {
         Icon::Server
     } else if wireless {
         Icon::Device
