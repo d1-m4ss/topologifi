@@ -246,15 +246,15 @@ fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
         Icon::Screen
     } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
         Icon::Camera
+    } else if has(&["bulb", "yeelight", "lifx"]) || word(&["lamp", "light", "wiz"]) {
+        Icon::Bulb
     } else if has(&["tasmota", "shelly", "sonoff", "smartplug", "esp32", "esp8266", "espressif", "tuya"]) || word(&["plug", "esp"]) {
         Icon::Plug
     } else if has(&["playstation", "xbox", "nintendo", "steamdeck"]) || word(&["ps4", "ps5"]) {
         Icon::Console
     } else if has(&["printer", "laserjet", "epson"]) {
         Icon::Printer
-    } else if has(&["bulb", "yeelight", "lifx"]) || word(&["lamp", "light", "wiz"]) {
-        Icon::Bulb
-    } else if has(&["thermostat", "ecobee", "tado", "netatmo", "boiler"]) {
+    } else if has(&["thermostat", "ecobee", "boiler"]) || word(&["tado"]) {
         Icon::Thermostat
     } else if has(&["vacuum", "roomba", "roborock", "dreame", "ecovacs", "deebot", "viomi"]) {
         Icon::Vacuum
