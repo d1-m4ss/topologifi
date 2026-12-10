@@ -115,4 +115,21 @@ jobs:
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
+      # GitHub sometimes cannot find the artifact it has just been given ("Fetching artifact
+      # metadata failed"). Trying again in the same job works; re-running the whole job
+      # uploads a second artifact, which the deployment then refuses.
       - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deploy1
+        continue-on-error: true
+      - name: Wait before trying again
+        if: steps.deploy1.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        continue-on-error: true
+      - name: Wait before the last try
+        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        run: sleep 90
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
