@@ -100,6 +100,8 @@ pub struct Node {
     pub rate: Option<Rate>,
     /// Name and picture the owner gave, for the edit form.
     pub alias: Option<(String, String)>,
+    /// The access point (12 hex digits of its address) the owner put this device under.
+    pub parent: Option<String>,
     /// File of the owner's own picture, used instead of the drawing.
     pub picture: Option<String>,
     pub dimmed: bool,
@@ -129,6 +131,7 @@ impl Node {
             side: String::new(),
             rate: None,
             alias: None,
+            parent: None,
             picture: None,
             dimmed: false,
             grid: false,
@@ -179,6 +182,7 @@ struct Client<'a> {
     kind: Option<Icon>,
     rate: Option<Rate>,
     alias: Option<(String, String)>,
+    parent: Option<Mac>,
     /// Has a static lease, or the owner named or confirmed it.
     known: bool,
 }
@@ -327,6 +331,7 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
             kind: None,
             rate: None,
             alias: None,
+            parent: None,
             known: false,
         })
     }
@@ -394,6 +399,7 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
         if let Some(c) = found.get_mut(&a.mac) {
             c.kind = pictures::by_name(&a.icon);
             c.alias = Some((a.name.clone(), a.icon.clone()));
+            c.parent = a.parent;
             c.known = true;
         }
     }
@@ -484,6 +490,7 @@ fn client_node(c: &Client, o: &Options, port_speed: Option<u32>) -> Node {
     node.sub.extend(extra);
 
     node.alias = c.alias.clone();
+    node.parent = c.parent.map(|p| format_mac(&p).replace(':', ""));
     node.rate = c.rate.filter(|_| o.traffic);
     if let Some(rate) = node.rate.filter(|&r| busy(r)) {
         node.sub.push(rate_line(rate));
@@ -677,6 +684,18 @@ fn carry(node: &mut Node, rate: Option<Rate>) {
 /// A port, radio or switch carries what its devices carry.
 fn totals(node: &mut Node) -> Option<Rate> {
     let below = node.children.iter_mut().fold(None, |sum, child| add(sum, totals(child)));
+    // An access point carries its own traffic and that of the devices put under it; its
+    // line says the total, not only what it had written for itself.
+    if node.id.starts_with("c-") && below.is_some() {
+        if let Some(own) = node.rate.filter(|&r| busy(r)) {
+            let line = rate_line(own);
+            node.sub.retain(|l| *l != line);
+        }
+        node.rate = add(node.rate, below);
+        if let Some(rate) = node.rate.filter(|&r| busy(r)) {
+            node.sub.push(rate_line(rate));
+        }
+    }
     // The router's line shows the uplink counters, set elsewhere.
     if node.id != "router" && node.id != "internet" && node.rate.is_none() {
         node.rate = below;
@@ -695,10 +714,77 @@ fn plural(count: usize, word: &str) -> String {
     format!("{count} {word}{}", if count == 1 { "" } else { "s" })
 }
 
+/// Removes the node `id` from below `node` and returns it.
+fn take(node: &mut Node, id: &str) -> Option<Node> {
+    if let Some(at) = node.children.iter().position(|c| c.id == id) {
+        return Some(node.children.remove(at));
+    }
+    node.children.iter_mut().find_map(|c| take(c, id))
+}
+
+fn find_mut<'a>(node: &'a mut Node, id: &str) -> Option<&'a mut Node> {
+    if node.id == id {
+        return Some(node);
+    }
+    node.children.iter_mut().find_map(|c| find_mut(c, id))
+}
+
+fn wanted_parents(node: &Node, found: &mut Vec<(String, String)>) {
+    if let Some(parent) = &node.parent {
+        found.push((node.id.clone(), format!("c-{parent}")));
+    }
+    for child in &node.children {
+        wanted_parents(child, found);
+    }
+}
+
+/// A device the owner put under an access point moves there from the port or radio
+/// the router sees it on: the router cannot tell which access point a Wi-Fi client uses.
+fn attach(root: &mut Node) {
+    let mut wanted = Vec::new();
+    wanted_parents(root, &mut wanted);
+    let mut moved = false;
+    for (child, parent) in wanted {
+        // The access point must be on the map and must not hang below the device itself.
+        // An online device does not move under an access point that is offline: it would
+        // be drawn among the offline ones.
+        let fits = child != parent
+            && root.find(&child).is_some_and(|c| {
+                c.find(&parent).is_none() && root.find(&parent).is_some_and(|p| c.dimmed || !p.dimmed)
+            });
+        if !fits {
+            continue;
+        }
+        let Some(node) = take(root, &child) else { continue };
+        if let Some(access_point) = find_mut(root, &parent) {
+            access_point.children.push(node);
+            access_point.children.sort_by_cached_key(|n| n.label.to_lowercase());
+            moved = true;
+        }
+    }
+    if moved {
+        recount(root);
+        // A group the last device left is not drawn.
+        root.children.retain(|c| !(matches!(c.id.as_str(), "offline" | "loose") && c.children.is_empty()));
+    }
+}
+
+/// The counts a switch and the offline group show after devices left them (a switch that
+/// announced itself shows its address instead).
+fn recount(node: &mut Node) {
+    let counts = node.sub.first().is_some_and(|l| l.ends_with(" device") || l.ends_with(" devices"));
+    if (node.id.starts_with("sw-") || node.id == "offline") && counts {
+        node.sub = vec![plural(node.children.len(), "device")];
+    }
+    for child in &mut node.children {
+        recount(child);
+    }
+}
+
 /// The infrastructure view: devices are counted instead of drawn.
 fn infrastructure(node: &mut Node) {
     let count = devices(node);
-    let counted = ["port-", "radio-"].iter().any(|p| node.id.starts_with(p));
+    let counted = ["port-", "radio-", "c-"].iter().any(|p| node.id.starts_with(p));
     if counted && count > 0 {
         node.sub.push(plural(count, "device"));
     }
@@ -984,6 +1070,8 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
             router.children.push(node);
         }
     }
+
+    attach(&mut router);
 
     // A virtual link reports a made-up speed (veth says 10 GbE).
     let wan_speed = up.port.as_ref().and_then(|p| s.links.iter().find(|l| &l.name == p && l.physical)).and_then(|l| l.speed_mbps);

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 pub const SIGNATURE: &str =
-    r#"{"render":{"fold":"string","show":"string"},"alias":{"mac":"string","name":"string","icon":"string"},"known":{"macs":"string"}}"#;
+    r#"{"render":{"fold":"string","show":"string"},"alias":{"mac":"string","name":"string","icon":"string","parent":"string"},"known":{"macs":"string"}}"#;
 
 pub fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);

@@ -263,34 +263,44 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
     }
 }
 
-/// To the right: one curve to a rail beside the first column, and a tick per row.
-/// Nothing turns at a right angle.
+/// To the right, like the grid going down turned on its side: a curve to a rail beside
+/// the first column, a bus above the first row, a spine down the left of every farther
+/// column, and a tick from its spine into every picture. Nothing turns at a right angle.
 fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
     let first = &p.children[0];
     let rail = first.x - COLUMN / 2;
     let to_rail = branch.curve(rail, branch.middle);
-    // The rail runs from where the first tick leaves it to the last tick or hook.
-    // A picture in a farther column hooks onto the rail above its own row, so the rail
-    // reaches up to the highest hook as well as down to the lowest.
-    let reach = |c: &&Placed| if c.x == first.x { c.y + ICON / 2 - CORNER } else { c.y - OVER };
-    let top = p.children.iter().map(|c| reach(&c)).min().unwrap_or(0);
-    let bottom = p.children.iter().map(|c| reach(&c)).max().unwrap_or(top);
-    let _ = write!(d, "{to_rail}M{rail} {top}V{bottom}");
+    let bus = first.y - OVER;
+    let farther: BTreeSet<u32> = p.children.iter().map(|c| c.x).filter(|&x| x != first.x).collect();
+    let spine = |c: &Placed| if c.x == first.x { rail } else { spine_x(c) };
+    let middle = |c: &Placed| c.y + ICON / 2;
+    // Off the spine and on into the picture.
+    let tick = |c: &Placed| format!("Q{} {} {} {}H{}", spine(c), middle(c), spine(c) + CORNER, middle(c), branch.frame.entry(c));
+    // The lowest tick of a column ends its spine.
+    let end = |x: u32| p.children.iter().filter(|c| c.x == x).map(|c| middle(c) - CORNER).max().unwrap_or(bus);
+    // With farther columns the rail climbs to the bus, which runs along over the pictures.
+    let top = if farther.is_empty() { middle(first) - CORNER } else { bus + CORNER };
+    let _ = write!(d, "{to_rail}M{rail} {top}V{}", end(first.x));
+    let mut to_bus = String::new();
+    if let Some(&last) = farther.last() {
+        let reach = last - COLUMN / 2 - 2;
+        to_bus = format!("V{}Q{rail} {bus} {} {bus}", bus + CORNER, rail + CORNER);
+        let _ = write!(d, "M{rail} {}Q{rail} {bus} {} {bus}H{}", bus + CORNER, rail + CORNER, reach - CORNER);
+    }
+    for &x in &farther {
+        let s = x - COLUMN / 2 - 2;
+        let _ = write!(d, "M{} {bus}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, end(x));
+    }
     for c in &p.children {
-        let near = c.x == first.x;
-        let middle = c.y + ICON / 2;
-        // Off the rail and on into the picture.
-        let tick = format!("Q{rail} {middle} {} {middle}H{}", rail + CORNER, branch.frame.entry(c));
-        // Farther columns are reached over the pictures in front of them.
-        let hook = format!("H{}Q{} {} {} {}", c.x - (OVER - 1), c.x, c.y - OVER, c.x, c.y - 1);
-        if near {
-            let _ = write!(d, "M{rail} {}{tick}", middle - CORNER);
-        } else {
-            let _ = write!(d, "M{rail} {}{hook}", c.y - OVER);
-        }
+        let _ = write!(d, "M{} {}{}", spine(c), middle(c) - CORNER, tick(c));
         if busy(c) {
-            let way = if near { format!("V{}{tick}", middle - CORNER) } else { format!("V{}{hook}", c.y - OVER) };
-            moving.push(format!("{}{to_rail}{way}", branch.trunk()));
+            let way = if c.x == first.x {
+                format!("V{}", middle(c) - CORNER)
+            } else {
+                let s = spine_x(c);
+                format!("{to_bus}H{}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, middle(c) - CORNER)
+            };
+            moving.push(format!("{}{to_rail}{way}{}", branch.trunk(), tick(c)));
         }
     }
 }
@@ -380,6 +390,13 @@ fn nodes(out: &mut String, p: &Placed) {
     let _ = write!(out, "<g class=\"{class}\" data-id=\"{}\"", escape(&n.id));
     if let Some((name, kind)) = &n.alias {
         let _ = write!(out, " data-name=\"{}\" data-kind=\"{}\"", escape(name), escape(kind));
+    }
+    if let Some(parent) = &n.parent {
+        let _ = write!(out, " data-parent=\"{}\"", escape(parent));
+    }
+    // The page lists these as the places a device can be put under.
+    if n.icon == Icon::AccessPoint && n.id.starts_with("c-") {
+        out.push_str(" data-ap=\"1\"");
     }
     if n.unknown {
         out.push_str(" data-new=\"1\"");

@@ -6,7 +6,7 @@
    It asks for a new one every few seconds while the tab is visible. */
 
 const callRender = rpc.declare({ object: 'topologifi', method: 'render', params: [ 'fold', 'show' ], reject: true });
-const callAlias = rpc.declare({ object: 'topologifi', method: 'alias', params: [ 'mac', 'name', 'icon' ], reject: true });
+const callAlias = rpc.declare({ object: 'topologifi', method: 'alias', params: [ 'mac', 'name', 'icon', 'parent' ], reject: true });
 
 const callKnown = rpc.declare({ object: 'topologifi', method: 'known', params: [ 'macs' ], reject: true });
 
@@ -19,6 +19,8 @@ const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'sc
 /* the picklist reads in alphabetical order of what the owner sees */
 const KIND_NAMES = { ap: 'access point', appliance: 'home appliance', board: 'single-board computer (Raspberry Pi)', bulb: 'light bulb', console: 'game console', deskphone: 'desk phone', hub: 'smart-home hub', lock: 'smart lock', sensor: 'sensor', thermostat: 'thermostat', vacuum: 'robot vacuum', iphone: 'iPhone', plug: 'smart plug', reader: 'e-reader', screen: 'TV or screen', streamer: 'TV box (Apple TV)' };
 const kindName = (k) => KIND_NAMES[k] || k;
+/* an option whose label is always text: device names are not trusted as HTML */
+const optionOf = (value, label) => Object.assign(text('option', label), { value });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /* icons: Lucide, ISC licence, see NOTICE */
@@ -597,7 +599,23 @@ return view.extend({
 		name.value = node.getAttribute('data-name') || '';
 		const kind = E('select', {}, [ E('option', { 'value': '' }, _('Automatic picture')), ...KINDS.map((k) => [ k, kindName(k) ]).sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())).map(([ k, label ]) => E('option', { 'value': k }, label)) ]);
 		kind.value = node.getAttribute('data-kind') || '';
-		const save = () => callAlias(owner[1], name.value, kind.value).then((r) => {
+		/* which access point a device is on: the router cannot tell, the owner can */
+		const own = owner[1];
+		const aps = id.startsWith('c-') ? [ ...this.canvas.querySelectorAll('[data-ap]') ]
+			.map((g) => [ g.getAttribute('data-id').slice(2), [ ...g.querySelectorAll('.tp-label') ].map((t) => t.textContent).join(' ') ])
+			.filter(([ mac ]) => mac !== own)
+			.sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())) : [];
+		const parent = E('select', { 'title': _('Connected to') }, [
+			E('option', { 'value': '' }, aps.length ? _('Connected to: automatic') : _('Give an access point the Access point picture to pick it here')),
+			...aps.map(([ mac, label ]) => optionOf(mac, _('Connected to: %s').format(label)))
+		]);
+		const current = node.getAttribute('data-parent') || '';
+		/* an access point that is not drawn now (offline) stays chosen, or Save would forget it */
+		if (current && !aps.some(([ mac ]) => mac === current))
+			parent.append(optionOf(current, _('Connected to: an access point that is not shown')));
+		parent.value = current;
+		parent.disabled = !aps.length && !current;
+		const save = () => callAlias(own, name.value, kind.value, parent.value).then((r) => {
 			if (r?.error)
 				throw new Error(r.error);
 			this.details(null);
@@ -605,7 +623,10 @@ return view.extend({
 			this.seen.clear();
 			this.refresh();
 		}).catch((e) => this.card.append(text('div', _('Not saved: %s').format(e.message))));
-		this.card.append(name, kind, E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-save', 'click': save }, _('Save')));
+		this.card.append(name, kind);
+		if (id.startsWith('c-'))
+			this.card.append(parent);
+		this.card.append(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-save', 'click': save }, _('Save')));
 		if (node.hasAttribute('data-new'))
 			this.card.append(E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': () => this.recognise([ id.slice(2) ]) }, _('This is mine')));
 	},

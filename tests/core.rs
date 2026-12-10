@@ -798,7 +798,7 @@ fn new_devices_are_those_nobody_has_recognised() {
     assert!(render(&s, &show("new")).svg.contains("data-new=\"1\""));
     assert!(build(&s, &Options::default()).unknown.is_empty());
     assert!(!render(&s, &Options::default()).svg.contains("data-new"));
-    s.aliases = vec![Alias { mac: mac(3), name: String::new(), icon: String::new() }];
+    s.aliases = vec![Alias { mac: mac(3), name: String::new(), icon: String::new(), parent: None }];
     assert!(build(&s, &show("new")).unknown.is_empty());
 }
 

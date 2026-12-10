@@ -185,4 +185,6 @@ pub struct Alias {
     pub name: String,
     /// Name of a picture, such as "phone"; empty to guess.
     pub icon: String,
+    /// The access point or switch the owner says the device hangs on.
+    pub parent: Option<Mac>,
 }

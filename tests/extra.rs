@@ -183,31 +183,31 @@ fn infrastructure_view_counts_devices_instead_of_drawing_them() {
 #[test]
 fn owner_names_and_pictures_win() {
     let mut s = home();
-    s.aliases = vec![Alias { mac: mac(1), name: "Basement".into(), icon: "printer".into() }];
+    s.aliases = vec![Alias { mac: mac(1), name: "Basement".into(), icon: "printer".into(), parent: None }];
     let t = build(&s, &Options::default());
     let node = get(&t.root, "c-020000000001");
     assert_eq!((node.label.as_str(), node.icon), ("Basement", Icon::Printer));
 
     // A name alone keeps the picture, unless it says what the device is.
     for (name, icon) in [("Basement", Icon::Server), ("Kitchen TV", Icon::Screen)] {
-        s.aliases = vec![Alias { mac: mac(1), name: name.into(), icon: String::new() }];
+        s.aliases = vec![Alias { mac: mac(1), name: name.into(), icon: String::new(), parent: None }];
         let t = build(&s, &Options::default());
         assert_eq!(get(&t.root, "c-020000000001").icon, icon, "{name}");
     }
 
-    let list = alias::change(Vec::new(), mac(1), " it's\u{1} mine ", "nonsense");
-    assert_eq!(list, [Alias { mac: mac(1), name: "it's mine".into(), icon: String::new() }]);
+    let list = alias::change(Vec::new(), mac(1), " it's\u{1} mine ", "nonsense", None);
+    assert_eq!(list, [Alias { mac: mac(1), name: "it's mine".into(), icon: String::new(), parent: None }]);
     assert_eq!(alias::parse(&alias::format(&list)), list);
     // Clearing both keeps the device recognised; an unnamed one gets no entry.
-    assert_eq!(alias::change(list, mac(1), "", ""), [Alias { mac: mac(1), name: String::new(), icon: String::new() }]);
-    assert!(alias::change(Vec::new(), mac(1), "", "").is_empty());
-    assert!(alias::save("zz:zz", "x", "").is_err());
+    assert_eq!(alias::change(list, mac(1), "", "", None), [Alias { mac: mac(1), name: String::new(), icon: String::new(), parent: None }]);
+    assert!(alias::change(Vec::new(), mac(1), "", "", None).is_empty());
+    assert!(alias::save("zz:zz", "x", "", None).is_err());
     assert!(alias::confirm("").is_err() && alias::confirm(",").is_err() && alias::confirm("zz").is_err());
 
     let many: Vec<Alias> =
-        (0..512u16).map(|i| Alias { mac: [2, 0, 0, 0, (i >> 8) as u8, i as u8], name: "x".into(), icon: String::new() }).collect();
-    assert!(alias::full(&many, [0x04; 6], "new", ""));
-    assert!(!alias::full(&many, mac(7), "renamed", "") && !alias::full(&many, [0x04; 6], "", ""));
+        (0..512u16).map(|i| Alias { mac: [2, 0, 0, 0, (i >> 8) as u8, i as u8], name: "x".into(), icon: String::new(), parent: None }).collect();
+    assert!(alias::full(&many, [0x04; 6], "new", "", None));
+    assert!(!alias::full(&many, mac(7), "renamed", "", None) && !alias::full(&many, [0x04; 6], "", "", None));
 }
 
 #[test]
@@ -399,7 +399,7 @@ fn makers_are_looked_up_for_absent_devices_too() {
     let mut s = home();
     s.leases = vec![Lease { mac: away, address: ip("192.168.1.30"), name: "*".into() }];
     assert!(topologifi::collect::unnamed(&s).contains(&away));
-    s.aliases = vec![Alias { mac: away, name: "Shed".into(), icon: String::new() }];
+    s.aliases = vec![Alias { mac: away, name: "Shed".into(), icon: String::new(), parent: None }];
     assert!(!topologifi::collect::unnamed(&s).contains(&away));
 }
 
@@ -562,7 +562,13 @@ fn moving_lines_reach_every_column_of_a_grid() {
     let svg = render(&s, &show("traffic")).svg;
     let far = radio.children.iter().filter(|c| c.node.rate.is_some()).max_by_key(|c| c.x).unwrap();
     assert!(far.x > radio.children[0].x);
-    assert!(svg.contains(&format!("Q{} {} {} {}\"><animate", far.x, far.y - 7, far.x, far.y - 1)));
+    // The moving line runs up the rail, along the bus, down the spine and into the picture.
+    let (spine, middle) = (far.x - topologifi::layout::COLUMN / 2 - 2, far.y + 26);
+    assert!(
+        svg.contains(&format!("Q{spine} {middle} {} {middle}H{}\"><animate", spine + 14, far.x - 26 - 6)),
+        "the moving line does not end in the tick of the picture"
+    );
+    assert!(svg.contains(&format!("Q{spine} {} {spine} {}V", radio.children[0].y - 7, radio.children[0].y - 7 + 14)));
 }
 
 #[test]
@@ -616,10 +622,15 @@ fn an_ipad_in_a_vpn_is_a_tablet_not_a_phone() {
     assert_eq!(kinds, [Icon::Tablet, Icon::Iphone, Icon::Tablet, Icon::Phone]);
 }
 
-/// Every picture of a grid is joined to the rail, also when nothing moves on it.
+/// Every picture of a grid is joined to the line, also when nothing moves on it:
+/// rail -> bus above the first row -> a spine per column -> a tick into each picture.
 #[test]
 fn every_picture_of_a_grid_is_connected_going_right() {
-    use topologifi::layout::place;
+    use topologifi::layout::{place, COLUMN};
+    let number_after = |svg: &str, marker: &str| -> u32 {
+        let i = svg.find(marker).unwrap_or_else(|| panic!("no {marker} in the lines"));
+        svg[i + marker.len()..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+    };
     let mut s = home();
     for i in 30..60 {
         s.fdb.push(FdbEntry { mac: mac(i), port: "phy1-ap0".into(), bridge: "br-lan".into() });
@@ -632,28 +643,20 @@ fn every_picture_of_a_grid_is_connected_going_right() {
         let near = radio.children[0].x;
         let far: Vec<_> = radio.children.iter().filter(|c| c.x != near).collect();
         assert!(far.len() > 4, "the grid has several columns");
-        // The rail runs down the left of the first column: "M<rail> <top>V<bottom>".
-        let rail = near - topologifi::layout::COLUMN / 2;
-        let marker = format!("M{rail} ");
-        let rails: Vec<(u32, u32)> = svg
-            .match_indices(&marker)
-            .filter_map(|(i, _)| {
-                let (top, rest) = svg[i + marker.len()..].split_once('V')?;
-                let bottom: String = rest.chars().take_while(char::is_ascii_digit).collect();
-                Some((top.parse().ok()?, bottom.parse().ok()?))
-            })
-            .collect();
-        assert!(!rails.is_empty(), "the rail is drawn");
-        for c in far {
-            let hook = format!("Q{} {} {} {}", c.x, c.y - 7, c.x, c.y - 1);
-            assert!(svg.contains(&hook), "{} stands in a far column and has no line", c.node.id);
-            // The line of the picture must start on the rail, not beside it.
-            let start = c.y - 7;
-            assert!(
-                rails.iter().any(|&(top, bottom)| top <= start && start <= bottom),
-                "{}: its line starts at {start} but the rail only spans {rails:?}",
-                c.node.id
-            );
+        let (rail, bus) = (near - COLUMN / 2, radio.children[0].y - 7);
+        // The rail climbs to the bus, and the bus runs on to the last spine.
+        assert!(svg.contains(&format!("M{rail} {}V", bus + 14)), "the rail does not reach the bus");
+        let last = far.iter().map(|c| c.x).max().unwrap() - COLUMN / 2 - 2;
+        let reach = number_after(&svg, &format!("Q{rail} {bus} {} {bus}H", rail + 14));
+        assert!(reach >= last - 14, "the bus stops at {reach}, short of the last spine {last}");
+        for c in &far {
+            let (spine, middle) = (c.x - COLUMN / 2 - 2, c.y + 26);
+            // The spine hangs from the bus and goes down to at least this picture's tick...
+            let down = number_after(&svg, &format!("M{} {bus}Q{spine} {bus} {spine} {}V", spine - 14, bus + 14));
+            assert!(down >= middle - 14, "{}: the spine ends at {down}, above its tick at {}", c.node.id, middle - 14);
+            // ... which enters the picture from its left.
+            let tick = format!("Q{spine} {middle} {} {middle}H{}", spine + 14, c.x - 26 - 6);
+            assert!(svg.contains(&tick), "{} has no tick into it", c.node.id);
         }
     }
 }
@@ -669,7 +672,7 @@ fn a_vpn_peer_can_be_given_a_name_and_a_picture() {
     assert_ne!(peer_id("tailscale0", "pass", 0), peer_id("tailscale0", "pass", 1));
     assert_eq!(get(&plain.root, "net-tailscale0").children.len(), 3);
 
-    s.aliases.push(Alias { mac: peer_mac("tailscale0", "blackbox", 0), name: "Black box".into(), icon: "bulb".into() });
+    s.aliases.push(Alias { mac: peer_mac("tailscale0", "blackbox", 0), name: "Black box".into(), icon: "bulb".into(), parent: None });
     let named = build(&s, &show("vpn"));
     let node = get(&named.root, &peer_id("tailscale0", "blackbox", 0));
     assert_eq!((node.icon, node.label.as_str()), (Icon::Bulb, "Black box"));
@@ -701,13 +704,13 @@ fn a_peer_tooltip_keeps_the_original_name_and_clearing_forgets_the_peer() {
     let peer = |name: &str| Peer { name: name.into(), address: "100.64.0.9".into(), system: "linux".into(), online: true };
     s.tunnels = vec![Tunnel { name: "tailscale0".into(), kind: "Tailscale".into(), peers: vec![peer("blackbox")] }];
     let key = peer_mac("tailscale0", "blackbox", 0);
-    s.aliases = alias::change(Vec::new(), key, "Black box", "");
+    s.aliases = alias::change(Vec::new(), key, "Black box", "", None);
     let tree = build(&s, &show("vpn"));
     let node = get(&tree.root, &peer_id("tailscale0", "blackbox", 0));
     assert_eq!(node.label, "Black box");
     assert!(node.tooltip.contains("blackbox"), "the Tailscale name stays in the tooltip: {}", node.tooltip);
     // Clearing both leaves nothing behind: a peer has no "recognised" state.
-    assert!(alias::change(s.aliases.clone(), key, "", "").is_empty());
+    assert!(alias::change(s.aliases.clone(), key, "", "", None).is_empty());
 }
 
 #[test]
@@ -727,4 +730,289 @@ fn link_text_fits_in_the_picture_going_down() {
             assert!(end <= width, "fold={fold:?}: the text {words:?} ends at {end} in a picture {width} wide");
         }
     }
+}
+
+fn count(node: &Node, id: &str) -> usize {
+    usize::from(node.id == id) + node.children.iter().map(|c| count(c, id)).sum::<usize>()
+}
+
+/// Two wired devices on lan1 (a NAS and an access point called "hall") and a phone on Wi-Fi.
+fn with_access_point() -> Snapshot {
+    let mut s = home();
+    s.fdb.push(FdbEntry { mac: mac(3), port: "lan1".into(), bridge: "br-lan".into() });
+    s.neighbours.push(Neighbour { mac: mac(3), address: ip("192.168.1.30"), device: "br-lan".into(), fresh: true });
+    s.hosts.push(StaticHost { name: "hall".into(), macs: vec![mac(3)], address: None });
+    s
+}
+
+fn put(m: u8, icon: &str, parent: Option<u8>) -> Alias {
+    Alias { mac: mac(m), name: String::new(), icon: icon.into(), parent: parent.map(mac) }
+}
+
+fn node_id(m: u8) -> String {
+    format!("c-{}", format_mac(&mac(m)).replace(':', ""))
+}
+
+#[test]
+fn a_device_can_be_put_under_an_access_point() {
+    let mut s = with_access_point();
+    s.aliases = vec![put(3, "ap", None), put(2, "", Some(3)), put(1, "", Some(3))];
+    let tree = build(&s, &Options::default());
+    let ap = get(&tree.root, &node_id(3));
+    assert_eq!(ap.icon, Icon::AccessPoint);
+    let mut under: Vec<_> = ap.children.iter().map(|c| c.id.clone()).collect();
+    under.sort();
+    assert_eq!(under, [node_id(1), node_id(2)]);
+    // Moved, not copied: nothing stays on the radio or the switch.
+    for m in [1, 2, 3] {
+        assert_eq!(count(&tree.root, &node_id(m)), 1, "{} stands once", node_id(m));
+    }
+    assert!(get(&tree.root, "radio-phy1-ap0").children.is_empty());
+    // The switch counts what is left on it.
+    let switch = get(&tree.root, "sw-lan1");
+    assert_eq!((switch.children.len(), switch.sub.clone()), (1, vec!["1 device".to_string()]));
+    // The page can offer the access point and knows where the phone hangs.
+    let svg = render(&s, &Options::default()).svg;
+    assert!(svg.contains(&format!("data-id=\"{}\" data-name=\"\" data-kind=\"ap\" data-ap=\"1\"", node_id(3))), "{svg}");
+    assert!(svg.contains(&format!("data-parent=\"{}\"", &node_id(3)[2..])));
+}
+
+#[test]
+fn a_binding_that_cannot_hold_leaves_the_device_where_it_is() {
+    let at_radio = |s: &Snapshot| {
+        let tree = build(s, &Options::default());
+        get(&tree.root, "radio-phy1-ap0").children.iter().any(|c| c.id == node_id(2))
+    };
+    // The access point is not on the map.
+    let mut s = with_access_point();
+    s.aliases = vec![put(2, "", Some(99))];
+    assert!(at_radio(&s));
+    // A device cannot hang on itself.
+    s.aliases = vec![put(2, "", Some(2))];
+    assert!(at_radio(&s));
+    // Two devices on each other: both stay on the map, once.
+    s.aliases = vec![put(3, "", Some(2)), put(2, "", Some(3))];
+    let tree = build(&s, &Options::default());
+    for m in [2, 3] {
+        assert_eq!(count(&tree.root, &node_id(m)), 1, "{} stands once", node_id(m));
+    }
+    // Without the Offline group a parent that is not drawn does not matter either.
+    s.aliases = vec![put(2, "", Some(3)), put(3, "", Some(1))];
+    let tree = build(&s, &Options::default());
+    assert_eq!(count(&tree.root, &node_id(2)), 1);
+}
+
+#[test]
+fn the_access_point_is_stored_and_survives_a_cleared_name() {
+    let list = alias::change(Vec::new(), mac(2), "", "", Some(mac(3)));
+    assert_eq!(list, [Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(mac(3)) }]);
+    assert_eq!(alias::parse(&alias::format(&list)), list);
+    assert!(alias::format(&list).contains("option parent '02:00:00:00:00:03'"), "{}", alias::format(&list));
+    // Put back on its own: the entry stays as "recognised", without a parent.
+    assert_eq!(alias::change(list, mac(2), "", "", None)[0].parent, None);
+    // Not under itself.
+    assert_eq!(alias::change(Vec::new(), mac(2), "x", "", Some(mac(2)))[0].parent, None);
+}
+
+type Point = (f64, f64);
+
+/// The subpaths of an SVG path made of M, H, V, Q and C, as polylines (curves sampled).
+fn polylines(d: &str) -> Vec<Vec<Point>> {
+    let mut commands: Vec<(char, Vec<f64>)> = Vec::new();
+    let mut current: Option<(char, String)> = None;
+    let finish = |current: Option<(char, String)>, commands: &mut Vec<(char, Vec<f64>)>| {
+        if let Some((letter, text)) = current {
+            commands.push((letter, text.split_whitespace().map(|n| n.parse().unwrap()).collect()));
+        }
+    };
+    for c in d.chars() {
+        if c.is_ascii_alphabetic() {
+            finish(current.take(), &mut commands);
+            current = Some((c, String::new()));
+        } else if let Some((_, text)) = current.as_mut() {
+            text.push(c);
+        }
+    }
+    finish(current.take(), &mut commands);
+    let mut paths: Vec<Vec<Point>> = Vec::new();
+    let mut at = (0.0, 0.0);
+    for (letter, n) in commands {
+        match letter {
+            'M' => {
+                at = (n[0], n[1]);
+                paths.push(vec![at]);
+            }
+            'H' => at.0 = n[0],
+            'V' => at.1 = n[0],
+            'Q' | 'C' => {
+                let mut points = vec![at];
+                points.extend(n.chunks(2).map(|p| (p[0], p[1])));
+                let end = *points.last().unwrap();
+                let sample = |t: f64| {
+                    // De Casteljau on the control points.
+                    let mut p = points.clone();
+                    while p.len() > 1 {
+                        p = p.windows(2).map(|w| (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t)).collect();
+                    }
+                    p[0]
+                };
+                let line = paths.last_mut().unwrap();
+                line.extend((1..16).map(|i| sample(f64::from(i) / 16.0)));
+                line.push(end);
+                at = end;
+                continue;
+            }
+            _ => panic!("unexpected {letter}"),
+        }
+        if letter != 'M' {
+            paths.last_mut().unwrap().push(at);
+        }
+    }
+    paths
+}
+
+fn distance(p: Point, line: &[Point]) -> f64 {
+    line.windows(2)
+        .map(|w| {
+            let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+            let length = dx * dx + dy * dy;
+            let t = if length == 0.0 { 0.0 } else { (((p.0 - w[0].0) * dx + (p.1 - w[0].1) * dy) / length).clamp(0.0, 1.0) };
+            ((p.0 - w[0].0 - t * dx).powi(2) + (p.1 - w[0].1 - t * dy).powi(2)).sqrt()
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+fn path_data<'a>(svg: &'a str, class: &str) -> Vec<&'a str> {
+    let marker = format!("<path class=\"{class}\" d=\"");
+    svg.match_indices(&marker).map(|(i, _)| svg[i + marker.len()..].split('"').next().unwrap()).collect()
+}
+
+/// The lines of a horizontal grid form one connected tree from the parent to the left side of
+/// every picture, and what moves runs along them in one piece.
+#[test]
+fn grid_lines_are_one_connected_tree_going_right() {
+    use topologifi::layout::place;
+    for (count, words) in [(9, ""), (17, "offline"), (30, "traffic"), (41, "traffic,signal")] {
+        let mut s = home();
+        let mut devices = HashMap::new();
+        for i in 30..30 + count {
+            s.fdb.push(FdbEntry { mac: mac(i), port: "phy1-ap0".into(), bridge: "br-lan".into() });
+            s.neighbours.push(Neighbour { mac: mac(i), address: ip(&format!("192.168.1.{i}")), device: "br-lan".into(), fresh: true });
+            if i % 3 == 0 {
+                devices.insert(ip(&format!("192.168.1.{i}")), (5_000, 0));
+            }
+        }
+        s.traffic = Some(Traffic { wan: Some((100_000, 0)), devices });
+        let options = show(words);
+        let placed = place(&build(&s, &options).root).root.children[0].children.iter().find(|c| c.node.id == "radio-phy1-ap0").unwrap().children.iter().map(|c| ((f64::from(c.x) - 32.0, f64::from(c.y) + 26.0), c.node.rate.is_some())).collect::<Vec<_>>();
+        let svg = render(&s, &options).svg;
+        let statics: Vec<Vec<Vec<Point>>> = path_data(&svg, "tp-line").into_iter().map(polylines).collect();
+        // Within one path every subpath hangs on one reached before it.
+        let mut tips: Vec<Point> = Vec::new();
+        for lines in &statics {
+            let mut reached = vec![0];
+            while reached.len() < lines.len() {
+                let next = (0..lines.len()).find(|j| {
+                    !reached.contains(j) && reached.iter().any(|&i| touches(&lines[*j], &lines[i]))
+                });
+                let Some(next) = next else {
+                    panic!("{count} devices, {words:?}: the subpath starting at {:?} hangs on nothing", lines.iter().enumerate().find(|(i, _)| !reached.contains(i)).map(|(_, l)| l[0]));
+                };
+                reached.push(next);
+            }
+            tips.extend(lines.iter().map(|l| *l.last().unwrap()));
+        }
+        // Every picture has the end of a line at its left side.
+        for (tip, _) in &placed {
+            assert!(tips.iter().any(|t| (t.0 - tip.0).abs() < 0.5 && (t.1 - tip.1).abs() < 0.5), "{count} devices, {words:?}: no line ends at {tip:?}");
+        }
+        // Every moving line is one piece on the static lines and ends at a busy picture.
+        let flat: Vec<&Vec<Point>> = statics.iter().flatten().collect();
+        let flows = path_data(&svg, "tp-flow");
+        let busy_tips: Vec<Point> = placed.iter().filter(|(_, busy)| *busy).map(|(tip, _)| *tip).collect();
+        assert_eq!(flows.iter().filter(|d| polylines(d).last().is_some_and(|l| busy_tips.iter().any(|t| distance(*t, l) < 0.5))).count(), busy_tips.len());
+        for d in flows {
+            let lines = polylines(d);
+            assert_eq!(lines.len(), 1, "a moving line is one piece: {d}");
+            for p in &lines[0] {
+                assert!(flat.iter().any(|l| distance(*p, l) < 1.0), "{count} devices, {words:?}: the moving line leaves the lines at {p:?}: {d}");
+            }
+        }
+    }
+}
+
+/// Two pieces of line touch where an end of one lies on the other.
+fn touches(a: &[Point], b: &[Point]) -> bool {
+    let ends = |l: &[Point]| [l[0], *l.last().unwrap()];
+    ends(a).iter().any(|p| distance(*p, b) < 0.75) || ends(b).iter().any(|p| distance(*p, a) < 0.75)
+}
+
+#[test]
+fn a_page_from_before_the_access_point_does_not_forget_it() {
+    let stored = vec![Alias { mac: mac(2), name: "Phone".into(), icon: String::new(), parent: Some(mac(3)) }];
+    let again = |parent: Option<&str>| alias::apply(stored.clone(), "020000000002", "Renamed", "", parent).unwrap()[0].parent;
+    assert_eq!(again(None), Some(mac(3)), "an old page sends no parent");
+    assert_eq!(again(Some("")), None, "an empty one takes it away");
+    assert_eq!(again(Some("020000000009")), Some(mac(9)));
+    assert!(alias::apply(stored.clone(), "020000000002", "x", "", Some("nonsense")).is_err());
+}
+
+#[test]
+fn an_online_device_does_not_move_under_an_offline_access_point() {
+    let mut s = with_access_point();
+    // The access point is known only by its lease: it is offline.
+    s.fdb.retain(|e| e.mac != mac(3));
+    s.neighbours.retain(|n| n.mac != mac(3));
+    s.aliases = vec![put(3, "ap", None), put(2, "", Some(3))];
+    let tree = build(&s, &show("offline"));
+    let radio = get(&tree.root, "radio-phy1-ap0");
+    assert!(radio.children.iter().any(|c| c.id == node_id(2)), "the phone stays on its radio");
+    assert_eq!(count(&tree.root, &node_id(2)), 1);
+    assert!(get(&tree.root, "offline").children.iter().all(|c| c.children.is_empty()));
+}
+
+#[test]
+fn a_group_the_last_device_left_is_not_drawn() {
+    let mut s = with_access_point();
+    s.hosts.push(StaticHost { name: "old".into(), macs: vec![mac(4)], address: None });
+    s.aliases = vec![put(3, "ap", None), put(4, "", Some(3))];
+    let tree = build(&s, &show("offline"));
+    assert!(tree.root.find("offline").is_none(), "nothing is left in the Offline group");
+    assert!(get(&tree.root, &node_id(3)).children.iter().any(|c| c.id == node_id(4)));
+}
+
+#[test]
+fn an_lldp_switch_keeps_its_address_when_a_device_moves() {
+    let mut s = with_access_point();
+    s.lldp = sources::parse_lldp(
+        "lldp.lan1.via=LLDP\nlldp.lan1.chassis.mac=02:00:00:00:00:63\nlldp.lan1.chassis.name=office-switch\n\
+         lldp.lan1.chassis.descr=Managed switch\nlldp.lan1.chassis.mgmt-ip=192.168.1.2\n",
+    );
+    s.aliases = vec![put(3, "ap", None), put(2, "", Some(3))];
+    let tree = build(&s, &Options::default());
+    assert_eq!(get(&tree.root, "sw-lan1").sub, ["192.168.1.2"]);
+}
+
+#[test]
+fn an_access_point_shows_what_it_carries_in_total() {
+    let mut s = with_access_point();
+    s.aliases = vec![put(3, "ap", None), put(2, "", Some(3))];
+    let rates = |own: Option<(u64, u64)>| {
+        let mut devices = HashMap::new();
+        devices.insert(ip("192.168.1.20"), (4_000_000, 0));
+        if let Some(own) = own {
+            devices.insert(ip("192.168.1.30"), own);
+        }
+        let mut s = s.clone();
+        s.traffic = Some(Traffic { wan: Some((100_000, 0)), devices });
+        let tree = build(&s, &show("traffic"));
+        let ap = get(&tree.root, &node_id(3));
+        (ap.rate, ap.sub.iter().filter(|l| l.starts_with('↓')).cloned().collect::<Vec<_>>())
+    };
+    // Nothing of its own: it still says what the phone below it uses.
+    let (rate, lines) = rates(None);
+    assert_eq!((rate, lines), (Some((4_000_000, 0)), vec!["↓ 4.0 Mbit/s ↑ 0".to_string()]));
+    // Its own traffic and the phone's: one line, the total.
+    let (rate, lines) = rates(Some((2_000_000, 0)));
+    assert_eq!((rate, lines), (Some((6_000_000, 0)), vec!["↓ 6.0 Mbit/s ↑ 0".to_string()]));
 }

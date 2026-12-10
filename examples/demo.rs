@@ -120,6 +120,8 @@ fn main() {
         }),
         provider: Some("Example Fiber".into()),
         lan_address: Some(ip("192.168.1.1")),
+        // What the owner saved on this machine, so the page can be tried with names and pictures.
+        aliases: topologifi::alias::read(),
         ..Snapshot::default()
     };
     println!("{}", rpc::answer(&render(&snapshot, &options)));

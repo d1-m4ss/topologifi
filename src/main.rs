@@ -37,7 +37,7 @@ fn main() -> ExitCode {
         ["call", "alias"] => {
             let members = rpc::string_members(&arguments());
             let value = |key: &str| members.get(key).map_or("", String::as_str);
-            match alias::save(value("mac"), value("name"), value("icon")) {
+            match alias::save(value("mac"), value("name"), value("icon"), members.get("parent").map(String::as_str)) {
                 Ok(()) => "{\"saved\":true}".to_string(),
                 Err(error) => failure(error),
             }

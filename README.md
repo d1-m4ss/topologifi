@@ -34,6 +34,7 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 Redrawn icons for ports, switches, the internet, Wi-Fi, VPN and containers, in the style of the device pictures
 - 🆕 New pictures to pick for a device (and guessed from its name): TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, smart lock, sensor, single-board computer, desk phone; the picklist is alphabetical
 - 🆕 VPN peers and containers can be renamed and given a picture too (click the node); a horizontal list of many devices is now connected to its line in every column
+- 🆕 More than one access point? Give a device the "Access point" picture, then open any other device and pick "Connected to" to put it under that access point (the router cannot tell which one a Wi-Fi client uses)
 
 **🖼️ Your devices**
 

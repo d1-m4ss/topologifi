@@ -21,6 +21,7 @@ pub fn parse(text: &str) -> Vec<Alias> {
                 mac: parse_mac(s.get("mac")?)?,
                 name: s.get("name").unwrap_or_default().to_string(),
                 icon: s.get("icon").unwrap_or_default().to_string(),
+                parent: s.get("parent").and_then(parse_mac),
             })
         })
         .collect()
@@ -38,28 +39,33 @@ pub fn format(list: &[Alias]) -> String {
         if !a.icon.is_empty() {
             out.push_str(&format!("\toption icon {}\n", quote(&a.icon)));
         }
+        if let Some(parent) = a.parent {
+            out.push_str(&format!("\toption parent {}\n", quote(&format_mac(&parent))));
+        }
         out.push('\n');
     }
     out
 }
 
 /// A new entry would not fit.
-pub fn full(list: &[Alias], mac: Mac, name: &str, icon: &str) -> bool {
-    let wanted = !name.trim().is_empty() || pictures::by_name(icon).is_some();
+pub fn full(list: &[Alias], mac: Mac, name: &str, icon: &str, parent: Option<Mac>) -> bool {
+    let wanted = !name.trim().is_empty() || pictures::by_name(icon).is_some() || parent.is_some();
     wanted && list.len() >= COUNT_LIMIT && list.iter().all(|a| a.mac != mac)
 }
 
-/// Sets the name and picture of `mac`. A device that had an entry keeps a bare
-/// one when both are cleared: its owner has recognised it.
-pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str) -> Vec<Alias> {
+/// Sets the name, picture and access point of `mac`. A device that had an entry keeps a
+/// bare one when all are cleared: its owner has recognised it.
+pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str, parent: Option<Mac>) -> Vec<Alias> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(NAME_LIMIT).collect();
     let name = name.trim().to_string();
     let icon = if pictures::by_name(icon).is_some() { icon.to_string() } else { String::new() };
+    // A device cannot hang on itself.
+    let parent = parent.filter(|p| *p != mac);
     // A VPN peer's stand-in address (first byte 0x0a) is not "recognised": cleared means gone.
     let had = mac[0] != 0x0a && list.iter().any(|a| a.mac == mac);
     list.retain(|a| a.mac != mac);
-    if (had || !name.is_empty() || !icon.is_empty()) && list.len() < COUNT_LIMIT {
-        list.push(Alias { mac, name, icon });
+    if (had || !name.is_empty() || !icon.is_empty() || parent.is_some()) && list.len() < COUNT_LIMIT {
+        list.push(Alias { mac, name, icon, parent });
     }
     list
 }
@@ -68,7 +74,7 @@ pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str) -> Vec<Ali
 pub fn recognise(mut list: Vec<Alias>, macs: &[Mac]) -> Vec<Alias> {
     for &mac in macs {
         if list.len() < COUNT_LIMIT && list.iter().all(|a| a.mac != mac) {
-            list.push(Alias { mac, name: String::new(), icon: String::new() });
+            list.push(Alias { mac, name: String::new(), icon: String::new(), parent: None });
         }
     }
     list
@@ -98,14 +104,23 @@ fn update(edit: impl FnOnce(Vec<Alias>) -> io::Result<Vec<Alias>>) -> io::Result
     fs::rename(&temporary, PATH)
 }
 
-pub fn save(mac: &str, name: &str, icon: &str) -> io::Result<()> {
+/// What a save makes of the list. `parent` is the address of the access point, empty for
+/// none, or missing (a page from before there was one) to leave what is stored.
+pub fn apply(list: Vec<Alias>, mac: &str, name: &str, icon: &str, parent: Option<&str>) -> io::Result<Vec<Alias>> {
     let mac = address(mac)?;
-    update(|list| {
-        if full(&list, mac, name, icon) {
-            return Err(io::Error::other("too many named devices"));
-        }
-        Ok(change(list, mac, name, icon))
-    })
+    let parent = match parent {
+        Some("") => None,
+        Some(text) => Some(address(text)?),
+        None => list.iter().find(|a| a.mac == mac).and_then(|a| a.parent),
+    };
+    if full(&list, mac, name, icon, parent) {
+        return Err(io::Error::other("too many named devices"));
+    }
+    Ok(change(list, mac, name, icon, parent))
+}
+
+pub fn save(mac: &str, name: &str, icon: &str, parent: Option<&str>) -> io::Result<()> {
+    update(|list| apply(list, mac, name, icon, parent))
 }
 
 /// `macs` separated by commas.
