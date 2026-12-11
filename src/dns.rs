@@ -1,7 +1,10 @@
 //! One TXT query over UDP, used only for the optional provider name.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
+
+static NEXT: AtomicU16 = AtomicU16::new(0);
 
 pub const IN: u16 = 1;
 pub const CHAOS: u16 = 3;
@@ -40,7 +43,7 @@ fn word(data: &[u8], at: usize) -> Option<u16> {
 
 /// The first TXT record of the answer to query `id`.
 pub fn answer(data: &[u8], id: u16) -> Option<String> {
-    if word(data, 0)? != id {
+    if word(data, 0)? != id || word(data, 2)? & 0x000f != 0 {
         return None;
     }
     let (questions, answers) = (word(data, 4)?, word(data, 6)?);
@@ -71,7 +74,7 @@ pub fn txt(server: SocketAddr, name: &str, class: u16) -> Option<String> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.set_read_timeout(Some(Duration::from_secs(4))).ok()?;
     socket.connect(server).ok()?;
-    let id = std::process::id() as u16;
+    let id = (std::process::id() as u16).wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
     socket.send(&query(id, name, class)).ok()?;
     let mut buffer = [0u8; 1500];
     let length = socket.recv(&mut buffer).ok()?;

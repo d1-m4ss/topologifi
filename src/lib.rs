@@ -2,6 +2,7 @@
 //! pure, so it is tested on any machine without a router.
 
 pub mod alias;
+pub mod classify;
 pub mod collect;
 pub mod dns;
 pub mod ethtool;

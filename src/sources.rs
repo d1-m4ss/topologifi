@@ -8,10 +8,12 @@ use crate::model::{parse_mac, LinkEvent, Lldp, Mac, Peer, Tunnel};
 use crate::traffic::{self, Sample, Traffic};
 use crate::{dns, uci};
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -24,6 +26,7 @@ const OUI: &str = "/usr/share/arp-scan/ieee-oui.txt";
 const VENDOR_CACHE: &str = "/tmp/topologifi.vendors";
 const VENDOR_LIMIT: usize = 512;
 const EVENT_CACHE: &str = "/tmp/topologifi.events";
+const LLDP_CACHE: &str = "/tmp/topologifi.lldp";
 
 /// A program that hangs (a wedged daemon) must not hang the page with it.
 const RUN_LIMIT: Duration = Duration::from_secs(2);
@@ -58,8 +61,11 @@ fn uptime_ms() -> u64 {
 
 fn replace_file(path: &str, content: &str) -> std::io::Result<()> {
     let temporary = format!("{path}.{}", std::process::id());
-    fs::write(&temporary, content)?;
-    fs::rename(&temporary, path)
+    if let Err(e) = fs::write(&temporary, content).and_then(|()| fs::rename(&temporary, path)) {
+        let _ = fs::remove_file(&temporary);
+        return Err(e);
+    }
+    Ok(())
 }
 
 // ---- link up/down from the system log ----
@@ -126,8 +132,21 @@ pub fn parse_lldp(text: &str) -> Vec<Lldp> {
     found
 }
 
+pub fn lldp_cached(cache: &str, now: u64, fetch: impl FnOnce() -> String) -> Vec<Lldp> {
+    let stored = fs::read_to_string(cache).unwrap_or_default();
+    if let Some((_, body)) = stored.split_once('\n').filter(|(until, _)| until.parse::<u64>().is_ok_and(|until| now < until)) {
+        return parse_lldp(body);
+    }
+    let fresh = fetch();
+    let _ = replace_file(cache, &format!("{}\n{fresh}", now + 20));
+    parse_lldp(&fresh)
+}
+
 pub fn lldp() -> Vec<Lldp> {
-    parse_lldp(&run("/usr/sbin/lldpctl", &["-f", "keyvalue"], RUN_LIMIT))
+    if !Path::new("/usr/sbin/lldpctl").exists() {
+        return Vec::new();
+    }
+    lldp_cached(LLDP_CACHE, uptime_ms() / 1000, || run("/usr/sbin/lldpctl", &["-f", "keyvalue"], RUN_LIMIT))
 }
 
 // ---- WireGuard ----
@@ -145,13 +164,17 @@ pub fn parse_wireguard(dump: &str, names: &HashMap<String, String>, now: u64) ->
         } else if f.len() == 9 {
             let Some(tunnel) = tunnels.iter_mut().find(|t| t.name == f[0]) else { continue };
             let handshake: u64 = f[5].parse().unwrap_or(0);
-            let address = f[4].split(',').next().unwrap_or_default().split('/').next().unwrap_or_default();
+            let address = if f[4].split(',').any(|a| matches!(a.trim(), "0.0.0.0/0" | "::/0")) {
+                "default route".into()
+            } else {
+                f[4].split(',').next().unwrap_or_default().split('/').next().unwrap_or_default().trim().to_string()
+            };
             // Named by the start of its public key (not a secret), so that the name the owner
             // gives it stays with this peer when the list changes.
             let short: String = f[1].chars().filter(char::is_ascii_alphanumeric).take(6).collect();
             tunnel.peers.push(Peer {
                 name: names.get(f[1]).cloned().unwrap_or_else(|| format!("peer {short}")),
-                address: if address == "0.0.0.0" { "default route".into() } else { address.to_string() },
+                address,
                 system: String::new(),
                 online: handshake > 0 && now.saturating_sub(handshake) < 180,
             });
@@ -272,7 +295,7 @@ pub fn vendors_from(database: &str, cache: &str, macs: &[Mac]) -> HashMap<[u8; 3
         known.extend(new.iter().map(|p| (*p, found.get(p).cloned().unwrap_or_default())));
         let mut text = format!("{version}\n");
         for ([a, b, c], name) in &known {
-            text.push_str(&format!("{a:02X}{b:02X}{c:02X}\t{name}\n"));
+            let _ = writeln!(text, "{a:02X}{b:02X}{c:02X}\t{name}");
         }
         let _ = replace_file(cache, &text);
     }
@@ -303,6 +326,10 @@ pub fn traffic(uplink: &str, home: &HashSet<IpAddr>) -> Traffic {
 /// periodic refresh is too close to the last one, so the one before it is kept
 /// too and used then.
 pub fn measure(state: &str, mut now: Sample, flows: &[traffic::Flow]) -> Traffic {
+    let lock = fs::File::create(format!("{state}.lock")).ok();
+    if let Some(ref f) = lock {
+        let _ = f.lock();
+    }
     let older = format!("{state}.old");
     let read = |path: &str| fs::read_to_string(path).ok().and_then(|t| traffic::decode(&t));
     let last = read(state);
@@ -316,6 +343,7 @@ pub fn measure(state: &str, mut now: Sample, flows: &[traffic::Flow]) -> Traffic
         }
         let _ = replace_file(state, &traffic::encode(&now));
     }
+    drop(lock);
     traffic
 }
 
@@ -330,11 +358,12 @@ pub fn provider_name(record: &str) -> Option<String> {
 }
 
 fn look_up_provider() -> Option<String> {
-    // Cloudflare tells which public address we come from (needed behind NAT),
-    // Team Cymru which network that address belongs to.
+    // Prefer the router's own public WAN IPv4; if behind NAT/CGNAT, ask Cloudflare,
+    // then ask Team Cymru which network that address belongs to.
     let cloudflare = SocketAddr::from((Ipv4Addr::new(1, 1, 1, 1), 53));
     let resolver = SocketAddr::from((Ipv4Addr::LOCALHOST, 53));
-    let address: Ipv4Addr = dns::txt(cloudflare, "whoami.cloudflare", dns::CHAOS)?.parse().ok()?;
+    let address: Ipv4Addr = crate::collect::public_ipv4()
+        .or_else(|| dns::txt(cloudflare, "whoami.cloudflare", dns::CHAOS)?.parse().ok())?;
     let [a, b, c, d] = address.octets();
     let origin = dns::txt(resolver, &format!("{d}.{c}.{b}.{a}.origin.asn.cymru.com"), dns::IN)?;
     let asn: u32 = origin.split_whitespace().next()?.parse().ok()?;

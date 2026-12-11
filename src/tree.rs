@@ -1,6 +1,7 @@
 //! Turns a [`Snapshot`] into the tree that is drawn:
 //! internet -> (LAN gateway) -> router -> ports and radios -> clients.
 
+use crate::classify::guess_icon;
 use crate::layout::ROWS;
 use crate::model::{format_mac, Alias, Interface, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
 use crate::pictures;
@@ -57,6 +58,7 @@ pub enum Icon {
     Screen,
     Server,
     Camera,
+    IndoorCamera,
     Plug,
     Speaker,
     Watch,
@@ -68,10 +70,12 @@ pub enum Icon {
     Hub,
     AccessPoint,
     Appliance,
+    Fridge,
     Lock,
     Sensor,
     Board,
     DeskPhone,
+    Landline,
     Printer,
     Device,
     Offline,
@@ -100,6 +104,8 @@ pub struct Node {
     pub rate: Option<Rate>,
     /// Name and picture the owner gave, for the edit form.
     pub alias: Option<(String, String)>,
+    /// Stand-in address (12 hex digits) for an editable node whose id does not carry one.
+    pub key: Option<String>,
     /// The access point (12 hex digits of its address) the owner put this device under.
     pub parent: Option<String>,
     /// File of the owner's own picture, used instead of the drawing.
@@ -131,6 +137,7 @@ impl Node {
             side: String::new(),
             rate: None,
             alias: None,
+            key: None,
             parent: None,
             picture: None,
             dimmed: false,
@@ -219,93 +226,6 @@ pub fn channel(frequency_mhz: u32) -> Option<u32> {
         5000..=5949 => Some((frequency_mhz - 5000) / 5),
         5950..=7125 => Some((frequency_mhz - 5950) / 5),
         _ => None,
-    }
-}
-
-/// A picture from the host name; `addresses` is the number of IPv4 addresses.
-fn guess_icon(name: &str, wireless: bool, addresses: usize) -> Icon {
-    let n = name.to_ascii_lowercase().replace([' ', '_'], "-");
-    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    // Short words only count whole: "ipc-1234" is an IP camera, not a PC.
-    let word = |list: &[&str]| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| list.contains(&w));
-    // "nas" is a word of its own or one of a few usual compounds, never inside "anastasia".
-    let nas = n.split(|c: char| !c.is_ascii_alphabetic()).any(|w| {
-        matches!(w, "nas" | "homenas" | "mynas" | "nasbox" | "nasserver" | "officenas" | "backupnas" | "medianas" | "filenas")
-    });
-    // "m3pro", "m2max": Apple laptops named after their chip.
-    let chip = n.starts_with('m') && n.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) && (n.ends_with("pro") || n.ends_with("max"));
-    if has(&["applewatch", "apple-watch", "galaxywatch", "galaxy-watch", "smartwatch", "amazfit"]) || word(&["watch"]) {
-        Icon::Watch
-    } else if has(&["ipad", "tablet", "galaxy-tab"]) {
-        Icon::Tablet
-    } else if has(&["kindle", "kobo", "pocketbook"]) {
-        Icon::Reader
-    } else if has(&["homepod", "sonos", "speaker", "alexa", "nest-audio"]) || word(&["echo"]) {
-        Icon::Speaker
-    } else if has(&["iphone"]) {
-        Icon::Iphone
-    } else if has(&["voip", "yealink", "grandstream", "polycom", "snom", "fanvil", "deskphone", "desk-phone"]) || word(&["sip"]) {
-        Icon::DeskPhone
-    } else if has(&["appletv", "apple-tv", "chromecast", "firetv", "fire-tv", "roku", "mibox", "shield"]) || word(&["kodi"]) {
-        Icon::Streamer
-    } else if word(&["tv"]) || has(&["smarttv", "androidtv", "bravia", "webos"]) {
-        Icon::Screen
-    // "Galaxy-Book", "Pixelbook" are laptops, not phones.
-    } else if has(&["galaxy-book", "galaxybook", "magicbook", "redmibook", "pixelbook", "chromebook"]) {
-        Icon::Laptop
-    } else if (has(&["phone"]) && !has(&["headphone", "phonetic", "microphone", "telephone"]))
-        || has(&["pixel", "galaxy", "android", "redmi", "oneplus", "poco"])
-        || word(&["honor"])
-    {
-        Icon::Phone
-    } else if has(&["camera", "ipcam", "doorbell", "hikvision", "dahua", "reolink"]) || word(&["cam", "ipc"]) {
-        Icon::Camera
-    } else if has(&["smartplug"]) || word(&["plug"]) {
-        Icon::Plug
-    } else if has(&["bulb", "yeelight", "lifx"]) || word(&["lamp", "light", "wiz"]) {
-        Icon::Bulb
-    } else if has(&["tasmota", "shelly", "sonoff", "smartplug", "esp32", "esp8266", "espressif", "tuya"]) || word(&["plug", "esp"]) {
-        Icon::Plug
-    } else if has(&["playstation", "xbox", "nintendo", "steamdeck"]) || word(&["ps4", "ps5"]) {
-        Icon::Console
-    } else if has(&["printer", "laserjet", "epson"]) {
-        Icon::Printer
-    // A computer by name stays one, whatever else the name mentions ("boiler-room-pc").
-    } else if chip || has(&["macbook", "laptop", "thinkpad", "notebook"]) {
-        Icon::Laptop
-    } else if word(&["pc"]) {
-        Icon::Computer
-    } else if has(&["thermostat", "ecobee", "boiler"]) || word(&["tado"]) {
-        Icon::Thermostat
-    } else if has(&["vacuum", "roomba", "roborock", "ecovacs", "deebot", "viomi"]) || word(&["dreame"]) {
-        Icon::Vacuum
-    } else if has(&["homeassistant", "home-assistant", "homebridge", "smartthings", "zigbee", "zwave", "z-wave", "conbee", "deconz", "tradfri", "hubitat"]) || word(&["hub", "hass"]) || has(&["hue-bridge", "philips-hue"]) {
-        Icon::Hub
-    } else if has(&["access-point", "accesspoint", "unifi-ap", "uap-", "extender", "repeater"]) || word(&["ap", "deco", "eero", "orbi", "mesh"]) {
-        Icon::AccessPoint
-    } else if has(&["washer", "washing", "dryer", "dishwasher", "fridge", "refrigerator", "miele", "electrolux", "whirlpool", "thinq"]) || word(&["oven"]) {
-        Icon::Appliance
-    } else if has(&["smartlock", "smart-lock", "doorlock", "door-lock", "nuki"]) || word(&["lock", "yale"]) {
-        Icon::Lock
-    } else if has(&["sensor", "thermometer", "aqara", "airthings", "weather", "co2"]) {
-        Icon::Sensor
-    } else if has(&["raspberry", "orangepi", "odroid", "jetson", "beaglebone", "armbian", "pihole", "pi-hole"]) || word(&["rpi", "rpi3", "rpi4", "rpi5", "pi", "pi3", "pi4", "pi5"]) {
-        Icon::Board
-    // "dmitrys-air" is a MacBook Air; an air purifier or "chair" is not.
-    } else if n.ends_with("-air") && !has(&["philips", "daikin", "dyson", "purif", "cool", "fresh"]) {
-        Icon::Laptop
-    } else if has(&["imac", "macmini", "mac-mini", "macstudio", "mac-studio", "macpro", "mac-pro", "desktop"]) || word(&["mac"]) || n.ends_with("mac") {
-        Icon::Computer
-    // "kitchentv", "tvroom", but not "matvey".
-    } else if n.starts_with("tv") || n.ends_with("tv") {
-        Icon::Screen
-    // A wired host with a handful of addresses runs containers or VMs.
-    } else if nas || has(&["server", "synology", "unraid", "truenas", "proxmox", "qnap"]) || (!wireless && addresses > 3) {
-        Icon::Server
-    } else if wireless {
-        Icon::Device
-    } else {
-        Icon::Computer
     }
 }
 
@@ -604,10 +524,21 @@ fn own_pictures(node: &mut Node, files: &[String]) {
     if files.is_empty() {
         return;
     }
-    let keys = match node.id.strip_prefix("c-") {
-        Some(mac) => vec![mac.to_string(), slug(&node.label)],
-        None if matches!(node.id.as_str(), "router" | "internet" | "gateway") => vec![node.id.clone()],
-        None => Vec::new(),
+    let keys = if let Some(mac) = node.id.strip_prefix("c-").or_else(|| node.id.strip_prefix("peer-")) {
+        vec![mac.to_string(), slug(&node.label)]
+    } else if node.id.starts_with("sw-") {
+        let mut list = vec![node.id.clone()];
+        if let Some(key) = &node.key {
+            list.push(key.clone());
+        }
+        if node.alias.as_ref().is_some_and(|(n, _)| !n.is_empty()) {
+            list.push(slug(&node.label));
+        }
+        list
+    } else if matches!(node.id.as_str(), "router" | "internet" | "gateway") {
+        vec![node.id.clone()]
+    } else {
+        Vec::new()
     };
     node.picture = keys.iter().filter(|k| !k.is_empty()).find_map(|key| {
         files
@@ -729,9 +660,17 @@ fn find_mut<'a>(node: &'a mut Node, id: &str) -> Option<&'a mut Node> {
     node.children.iter_mut().find_map(|c| find_mut(c, id))
 }
 
+/// The id of the node whose MAC or stand-in key is `mac` (12 hex digits).
+fn id_of<'a>(node: &'a Node, mac: &str) -> Option<&'a str> {
+    if node.id.strip_prefix("c-") == Some(mac) || node.key.as_deref() == Some(mac) {
+        return Some(&node.id);
+    }
+    node.children.iter().find_map(|c| id_of(c, mac))
+}
+
 fn wanted_parents(node: &Node, found: &mut Vec<(String, String)>) {
     if let Some(parent) = &node.parent {
-        found.push((node.id.clone(), format!("c-{parent}")));
+        found.push((node.id.clone(), parent.clone()));
     }
     for child in &node.children {
         wanted_parents(child, found);
@@ -744,13 +683,15 @@ fn attach(root: &mut Node) {
     let mut wanted = Vec::new();
     wanted_parents(root, &mut wanted);
     let mut moved = false;
-    for (child, parent) in wanted {
+    for (child, parent_key) in wanted {
+        let Some(parent) = id_of(root, &parent_key).map(str::to_string) else { continue };
         // The access point must be on the map and must not hang below the device itself.
         // An online device does not move under an access point that is offline: it would
         // be drawn among the offline ones.
         let fits = child != parent
             && root.find(&child).is_some_and(|c| {
-                c.find(&parent).is_none() && root.find(&parent).is_some_and(|p| c.dimmed || !p.dimmed)
+                c.find(&parent).is_none()
+                    && root.find(&parent).is_some_and(|p| p.icon == Icon::AccessPoint && (c.dimmed || !p.dimmed))
             });
         if !fits {
             continue;
@@ -784,7 +725,12 @@ fn recount(node: &mut Node) {
 /// The infrastructure view: devices are counted instead of drawn.
 fn infrastructure(node: &mut Node) {
     let count = devices(node);
-    let counted = ["port-", "radio-", "c-"].iter().any(|p| node.id.starts_with(p));
+    let has_switch = node.children.iter().any(|c| c.id.starts_with("sw-"));
+    let already_counts = node.sub.iter().any(|l| l.ends_with(" device") || l.ends_with(" devices"));
+    let counted = (node.id.starts_with("port-") && !has_switch)
+        || node.id.starts_with("radio-")
+        || node.id.starts_with("c-")
+        || (node.id.starts_with("sw-") && !already_counts);
     if counted && count > 0 {
         node.sub.push(plural(count, "device"));
     }
@@ -806,6 +752,35 @@ fn lldp_node(port: &str, neighbour: &Lldp, kids: Vec<Node>) -> Node {
         None => plural(kids.len(), "device"),
     });
     node.tooltip = format!("{name}\n{}\nannounced by LLDP", neighbour.description);
+    node.children = kids;
+    node
+}
+
+/// A stable stand-in for the MAC address of an unnamed switch or access point
+/// behind `port`, so that its name and picture are kept like a device's.
+pub fn switch_mac(port: &str) -> Mac {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in b"\0switch\0".iter().copied().chain(port.bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let b = hash.to_be_bytes();
+    // Locally administered, so that it is never a real vendor's address.
+    [0x0a, b[3], b[4], b[5], b[6], b[7]]
+}
+
+/// A switch or access point guessed behind a wired port when LLDP is silent.
+fn switch_node(port: &str, mac: Mac, alias: Option<&Alias>, kids: Vec<Node>) -> Node {
+    let given = alias.map(|a| a.name.as_str()).filter(|n| !n.is_empty());
+    // The owner's picture first; a new name picks one only if it says what the device is.
+    let told = given.map(|n| guess_icon(n, false, 0)).filter(|i| !matches!(i, Icon::Computer | Icon::Device));
+    let icon = alias.and_then(|a| pictures::by_name(&a.icon)).or(told).unwrap_or(Icon::Switch);
+    let default_name = if icon == Icon::AccessPoint { "Access point" } else { "Switch" };
+    let mut node = Node::new(format!("sw-{port}"), icon, given.unwrap_or(default_name));
+    node.key = Some(format_mac(&mac).replace(':', ""));
+    node.alias = alias.map(|a| (a.name.clone(), a.icon.clone()));
+    node.sub.push(plural(kids.len(), "device"));
+    node.tooltip = format!("{}\n{port}", node.label);
     node.children = kids;
     node
 }
@@ -963,18 +938,24 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
             node.warn = Some(format!("device can do {}", speed_name(peer)));
         }
         // Several MACs behind one socket: there is a switch or an AP we cannot see.
+        let sw_mac = switch_mac(&port.name);
+        let sw_alias = s
+            .aliases
+            .iter()
+            .find(|a| a.mac == sw_mac && (!a.name.is_empty() || pictures::by_name(&a.icon).is_some()));
         if let Some(neighbour) = announced {
             // Its own address is the switch itself, not a device behind it.
             if let Some(mac) = neighbour.mac {
                 let own = format!("c-{}", format_mac(&mac).replace(':', ""));
                 kids.retain(|k| k.id != own);
             }
-            node.children.push(lldp_node(&port.name, neighbour, kids));
-        } else if kids.len() > 1 {
-            let mut switch = Node::new(format!("sw-{}", port.name), Icon::Switch, "Switch");
-            switch.sub.push(format!("{} devices", kids.len()));
-            switch.children = kids;
-            node.children.push(switch);
+            let mut sw = lldp_node(&port.name, neighbour, kids);
+            sw.dimmed = !port.up;
+            node.children.push(sw);
+        } else if kids.len() > 1 || (sw_alias.is_some() && (!kids.is_empty() || port.up)) {
+            let mut sw = switch_node(&port.name, sw_mac, sw_alias, kids);
+            sw.dimmed = !port.up;
+            node.children.push(sw);
         } else {
             node.children = kids;
         }

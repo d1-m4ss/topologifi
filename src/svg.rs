@@ -96,21 +96,28 @@ impl Frame {
         }
     }
 
-    fn point(self, u: u32, v: u32) -> String {
+    fn push_point(self, out: &mut String, u: u32, v: u32) {
         let (x, y) = self.xy(u, v);
-        format!("{x} {y}")
+        let _ = write!(out, "{x} {y}");
     }
 
-    fn at(self, u: u32, v: u32) -> String {
-        format!("M{}", self.point(u, v))
+    fn push_at(self, out: &mut String, u: u32, v: u32) {
+        out.push('M');
+        self.push_point(out, u, v);
     }
 
-    fn along(self, u: u32) -> String {
-        format!("{}{u}", if self.down { 'V' } else { 'H' })
+    fn push_along(self, out: &mut String, u: u32) {
+        out.push(if self.down { 'V' } else { 'H' });
+        let _ = write!(out, "{u}");
     }
 
-    fn curve(self, a: (u32, u32), b: (u32, u32), end: (u32, u32)) -> String {
-        format!("C{} {} {}", self.point(a.0, a.1), self.point(b.0, b.1), self.point(end.0, end.1))
+    fn push_curve(self, out: &mut String, a: (u32, u32), b: (u32, u32), end: (u32, u32)) {
+        out.push('C');
+        self.push_point(out, a.0, a.1);
+        out.push(' ');
+        self.push_point(out, b.0, b.1);
+        out.push(' ');
+        self.push_point(out, end.0, end.1);
     }
 
     /// Where the line of a node leaves it: beside the picture, or below the text.
@@ -182,14 +189,15 @@ impl Branch {
         Branch { frame, middle: frame.middle(p), start: frame.exit(p), button: frame.button(p) }
     }
 
-    fn trunk(&self) -> String {
-        format!("{}{}", self.frame.at(self.start, self.middle), self.frame.along(self.button))
+    fn push_trunk(&self, out: &mut String) {
+        self.frame.push_at(out, self.start, self.middle);
+        self.frame.push_along(out, self.button);
     }
 
     /// An S-curve from the button to `height`, done by the time the column starts.
-    fn curve(&self, column: u32, height: u32) -> String {
+    fn push_curve(&self, out: &mut String, column: u32, height: u32) {
         let half = self.button + (column - self.button) / 2;
-        self.frame.curve((half, self.middle), (half, height), (column, height))
+        self.frame.push_curve(out, (half, self.middle), (half, height), (column, height));
     }
 }
 
@@ -250,12 +258,15 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
         let column = f.column(c);
         let (turn, half) = (column - f.merge(), column - f.merge() / 2);
         let (from, to) = (f.middle(feed), f.middle(c));
-        let mut d = format!("{}{}{}", f.at(f.exit(feed), from), f.along(turn), f.curve((half, from), (half, to), (column, to)));
+        let mut d = String::with_capacity(64);
+        f.push_at(&mut d, f.exit(feed), from);
+        f.push_along(&mut d, turn);
+        f.push_curve(&mut d, (half, from), (half, to), (column, to));
         if feed.node.spare {
             let _ = write!(out, "<path class=\"tp-line tp-spare\" d=\"{d}\"/>");
             continue;
         }
-        d.push_str(&f.along(f.entry(c)));
+        f.push_along(&mut d, f.entry(c));
         let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
         if parent.node.spare && busy(c) {
             flow(out, f, &d);
@@ -269,13 +280,18 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
 fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
     let first = &p.children[0];
     let rail = first.x - COLUMN / 2;
-    let to_rail = branch.curve(rail, branch.middle);
+    let mut to_rail = String::with_capacity(32);
+    branch.push_curve(&mut to_rail, rail, branch.middle);
     let bus = first.y - OVER;
     let farther: BTreeSet<u32> = p.children.iter().map(|c| c.x).filter(|&x| x != first.x).collect();
     let spine = |c: &Placed| if c.x == first.x { rail } else { spine_x(c) };
     let middle = |c: &Placed| c.y + ICON / 2;
     // Off the spine and on into the picture.
-    let tick = |c: &Placed| format!("Q{} {} {} {}H{}", spine(c), middle(c), spine(c) + CORNER, middle(c), branch.frame.entry(c));
+    let push_tick = |out: &mut String, c: &Placed| {
+        let s = spine(c);
+        let m = middle(c);
+        let _ = write!(out, "Q{s} {m} {} {m}H{}", s + CORNER, branch.frame.entry(c));
+    };
     // The lowest tick of a column ends its spine.
     let end = |x: u32| p.children.iter().filter(|c| c.x == x).map(|c| middle(c) - CORNER).max().unwrap_or(bus);
     // With farther columns the rail climbs to the bus, which runs along over the pictures.
@@ -284,7 +300,7 @@ fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Stri
     let mut to_bus = String::new();
     if let Some(&last) = farther.last() {
         let reach = last - COLUMN / 2 - 2;
-        to_bus = format!("V{}Q{rail} {bus} {} {bus}", bus + CORNER, rail + CORNER);
+        let _ = write!(to_bus, "V{}Q{rail} {bus} {} {bus}", bus + CORNER, rail + CORNER);
         let _ = write!(d, "M{rail} {}Q{rail} {bus} {} {bus}H{}", bus + CORNER, rail + CORNER, reach - CORNER);
     }
     for &x in &farther {
@@ -292,15 +308,20 @@ fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Stri
         let _ = write!(d, "M{} {bus}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, end(x));
     }
     for c in &p.children {
-        let _ = write!(d, "M{} {}{}", spine(c), middle(c) - CORNER, tick(c));
+        let _ = write!(d, "M{} {}", spine(c), middle(c) - CORNER);
+        push_tick(d, c);
         if busy(c) {
-            let way = if c.x == first.x {
-                format!("V{}", middle(c) - CORNER)
+            let mut path = String::with_capacity(96);
+            branch.push_trunk(&mut path);
+            path.push_str(&to_rail);
+            if c.x == first.x {
+                let _ = write!(path, "V{}", middle(c) - CORNER);
             } else {
                 let s = spine_x(c);
-                format!("{to_bus}H{}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, middle(c) - CORNER)
-            };
-            moving.push(format!("{}{to_rail}{way}{}", branch.trunk(), tick(c)));
+                let _ = write!(path, "{to_bus}H{}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, middle(c) - CORNER);
+            }
+            push_tick(&mut path, c);
+            moving.push(path);
         }
     }
 }
@@ -319,15 +340,25 @@ fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Strin
         let mut column = p.children.iter().filter(|c| spine_x(c) == *s).collect::<Vec<_>>();
         column.sort_by_key(|c| c.y);
         // The spine ends in the tick of its lowest picture.
-        let tick = |c: &Placed| format!("Q{s} {} {} {}H{}", c.y + ICON / 2, s + CORNER, c.y + ICON / 2, c.x - ICON / 2 - 6);
-        let down_to = |c: &Placed| format!("V{}{}", c.y + ICON / 2 - CORNER, tick(c));
-        let way = branch.curve(top, *s);
-        let _ = write!(d, "{}{way}{}", branch.frame.at(branch.button, branch.middle), down_to(column[column.len() - 1]));
+        let push_down_to = |out: &mut String, c: &Placed| {
+            let mid = c.y + ICON / 2;
+            let _ = write!(out, "V{}Q{s} {mid} {} {mid}H{}", mid - CORNER, s + CORNER, c.x - ICON / 2 - 6);
+        };
+        let mut way = String::with_capacity(32);
+        branch.push_curve(&mut way, top, *s);
+        branch.frame.push_at(d, branch.button, branch.middle);
+        d.push_str(&way);
+        push_down_to(d, column[column.len() - 1]);
         for c in &column[..column.len() - 1] {
-            let _ = write!(d, "M{s} {}{}", c.y + ICON / 2 - CORNER, tick(c));
+            let mid = c.y + ICON / 2;
+            let _ = write!(d, "M{s} {}Q{s} {mid} {} {mid}H{}", mid - CORNER, s + CORNER, c.x - ICON / 2 - 6);
         }
         for c in column.iter().filter(|c| busy(c)) {
-            moving.push(format!("{}{way}{}", branch.trunk(), down_to(c)));
+            let mut path = String::with_capacity(80);
+            branch.push_trunk(&mut path);
+            path.push_str(&way);
+            push_down_to(&mut path, c);
+            moving.push(path);
         }
     }
 }
@@ -335,7 +366,8 @@ fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Strin
 fn lines(out: &mut String, f: Frame, p: &Placed) {
     let branch = Branch::of(p, f);
     if !p.children.is_empty() {
-        let mut d = branch.trunk();
+        let mut d = String::with_capacity(128);
+        branch.push_trunk(&mut d);
         let mut moving = Vec::new();
         if p.node.grid {
             if f.down {
@@ -345,10 +377,15 @@ fn lines(out: &mut String, f: Frame, p: &Placed) {
             }
         } else {
             for c in &p.children {
-                let to_child = format!("{}{}", branch.curve(f.column(c), f.middle(c)), f.along(f.entry(c)));
-                let _ = write!(d, "{}{to_child}", f.at(branch.button, branch.middle));
+                f.push_at(&mut d, branch.button, branch.middle);
+                let mark = d.len();
+                branch.push_curve(&mut d, f.column(c), f.middle(c));
+                f.push_along(&mut d, f.entry(c));
                 if busy(c) && !p.node.spare {
-                    moving.push(format!("{}{to_child}", branch.trunk()));
+                    let mut path = String::with_capacity(64);
+                    branch.push_trunk(&mut path);
+                    path.push_str(&d[mark..]);
+                    moving.push(path);
                 }
             }
         }
@@ -365,7 +402,9 @@ fn lines(out: &mut String, f: Frame, p: &Placed) {
         }
         button_at(out, p, &branch, "−");
     } else if p.node.folded {
-        let _ = write!(out, "<path class=\"tp-line\" d=\"{}\"/>", branch.trunk());
+        let mut trunk = String::with_capacity(24);
+        branch.push_trunk(&mut trunk);
+        let _ = write!(out, "<path class=\"tp-line\" d=\"{trunk}\"/>");
         button_at(out, p, &branch, &format!("+{}", p.node.hidden));
     }
     for c in &p.children {
@@ -388,6 +427,9 @@ fn nodes(out: &mut String, p: &Placed) {
     let n = p.node;
     let class = if n.dimmed { "tp-node tp-dim" } else { "tp-node" };
     let _ = write!(out, "<g class=\"{class}\" data-id=\"{}\"", escape(&n.id));
+    if let Some(key) = &n.key {
+        let _ = write!(out, " data-key=\"{}\"", escape(key));
+    }
     if let Some((name, kind)) = &n.alias {
         let _ = write!(out, " data-name=\"{}\" data-kind=\"{}\"", escape(name), escape(kind));
     }
@@ -395,7 +437,7 @@ fn nodes(out: &mut String, p: &Placed) {
         let _ = write!(out, " data-parent=\"{}\"", escape(parent));
     }
     // The page lists these as the places a device can be put under.
-    if n.icon == Icon::AccessPoint && n.id.starts_with("c-") {
+    if n.icon == Icon::AccessPoint && (n.id.starts_with("c-") || n.key.is_some()) {
         out.push_str(" data-ap=\"1\"");
     }
     if n.unknown {

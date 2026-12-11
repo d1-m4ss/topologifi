@@ -4,6 +4,7 @@
 use crate::model::{format_mac, parse_mac, Alias, Mac};
 use crate::pictures;
 use crate::uci;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 
@@ -32,15 +33,15 @@ pub fn format(list: &[Alias]) -> String {
     let mut out = String::new();
     for a in list {
         out.push_str("config device\n");
-        out.push_str(&format!("\toption mac {}\n", quote(&format_mac(&a.mac))));
+        let _ = writeln!(out, "\toption mac {}", quote(&format_mac(&a.mac)));
         if !a.name.is_empty() {
-            out.push_str(&format!("\toption name {}\n", quote(&a.name)));
+            let _ = writeln!(out, "\toption name {}", quote(&a.name));
         }
         if !a.icon.is_empty() {
-            out.push_str(&format!("\toption icon {}\n", quote(&a.icon)));
+            let _ = writeln!(out, "\toption icon {}", quote(&a.icon));
         }
         if let Some(parent) = a.parent {
-            out.push_str(&format!("\toption parent {}\n", quote(&format_mac(&parent))));
+            let _ = writeln!(out, "\toption parent {}", quote(&format_mac(&parent)));
         }
         out.push('\n');
     }
@@ -61,7 +62,7 @@ pub fn change(mut list: Vec<Alias>, mac: Mac, name: &str, icon: &str, parent: Op
     let icon = if pictures::by_name(icon).is_some() { icon.to_string() } else { String::new() };
     // A device cannot hang on itself.
     let parent = parent.filter(|p| *p != mac);
-    // A VPN peer's stand-in address (first byte 0x0a) is not "recognised": cleared means gone.
+    // A stand-in address (VPN peer or port switch, first byte 0x0a) is not "recognised": cleared means gone.
     let had = mac[0] != 0x0a && list.iter().any(|a| a.mac == mac);
     list.retain(|a| a.mac != mac);
     if (had || !name.is_empty() || !icon.is_empty() || parent.is_some()) && list.len() < COUNT_LIMIT {
@@ -100,8 +101,11 @@ fn update(edit: impl FnOnce(Vec<Alias>) -> io::Result<Vec<Alias>>) -> io::Result
     lock.lock()?;
     let list = edit(read())?;
     let temporary = format!("{PATH}.{}", std::process::id());
-    fs::write(&temporary, format(&list))?;
-    fs::rename(&temporary, PATH)
+    if let Err(e) = fs::write(&temporary, format(&list)).and_then(|()| fs::rename(&temporary, PATH)) {
+        let _ = fs::remove_file(&temporary);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// What a save makes of the list. `parent` is the address of the access point, empty for

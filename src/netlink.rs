@@ -15,6 +15,7 @@ const HEADER: usize = 16;
 pub struct Socket {
     fd: OwnedFd,
     seq: u32,
+    buffer: Vec<u8>,
 }
 
 impl Socket {
@@ -38,7 +39,7 @@ impl Socket {
                 std::mem::size_of::<libc::timeval>() as libc::socklen_t,
             );
         }
-        Ok(Socket { fd, seq: 0 })
+        Ok(Socket { fd, seq: 0, buffer: vec![0u8; 64 * 1024] })
     }
 
     /// Sends one request and returns the payload of every answer message.
@@ -58,10 +59,9 @@ impl Socket {
         }
 
         let mut out = Vec::new();
-        let mut buffer = vec![0u8; 64 * 1024];
         loop {
-            // SAFETY: pointer and length describe `buffer`.
-            let n = unsafe { libc::recv(self.fd.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len(), 0) };
+            // SAFETY: pointer and length describe `self.buffer`.
+            let n = unsafe { libc::recv(self.fd.as_raw_fd(), self.buffer.as_mut_ptr().cast(), self.buffer.len(), 0) };
             if n < 0 {
                 let error = io::Error::last_os_error();
                 if error.kind() == io::ErrorKind::Interrupted {
@@ -72,7 +72,7 @@ impl Socket {
             if n == 0 {
                 return Ok(out);
             }
-            let mut rest = &buffer[..n as usize];
+            let mut rest = &self.buffer[..n as usize];
             while rest.len() >= HEADER {
                 let length = u32::from_ne_bytes(rest[0..4].try_into().unwrap()) as usize;
                 if length < HEADER || length > rest.len() {

@@ -4,10 +4,10 @@
 use crate::tree::Icon;
 
 /// What the owner may pick for a device.
-pub const CHOICES: [Icon; 27] = [
+pub const CHOICES: [Icon; 31] = [
     Icon::Computer, Icon::Laptop, Icon::Phone, Icon::Iphone, Icon::Tablet, Icon::Reader, Icon::Screen, Icon::Server,
-    Icon::Camera, Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Streamer, Icon::Printer, Icon::Router, Icon::Device,
-    Icon::Bulb, Icon::Thermostat, Icon::Vacuum, Icon::Hub, Icon::AccessPoint, Icon::Appliance, Icon::Lock, Icon::Sensor, Icon::Board, Icon::DeskPhone,
+    Icon::Camera, Icon::IndoorCamera, Icon::Plug, Icon::Speaker, Icon::Watch, Icon::Console, Icon::Streamer, Icon::Printer, Icon::Router, Icon::Switch, Icon::Device,
+    Icon::Bulb, Icon::Thermostat, Icon::Vacuum, Icon::Hub, Icon::AccessPoint, Icon::Appliance, Icon::Fridge, Icon::Lock, Icon::Sensor, Icon::Board, Icon::DeskPhone, Icon::Landline,
 ];
 
 /// "phone" -> the phone picture.
@@ -24,6 +24,7 @@ pub const GRADIENTS: &str = concat!(
     "<linearGradient id=\"tpg-pcb\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#22c55e\"/><stop offset=\"1\" stop-color=\"#15803d\"/></linearGradient>",
     "<linearGradient id=\"tpg-metal\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#e5e7eb\"/><stop offset=\"1\" stop-color=\"#8b95a5\"/></linearGradient>",
     "<linearGradient id=\"tpg-dark\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#4b5563\"/><stop offset=\"1\" stop-color=\"#1f2937\"/></linearGradient>",
+    "<linearGradient id=\"tpg-red\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f87171\"/><stop offset=\".45\" stop-color=\"#dc2626\"/><stop offset=\"1\" stop-color=\"#991b1b\"/></linearGradient>",
 );
 
 /// Symbol id and its content.
@@ -91,7 +92,7 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
         ),
         Icon::Reader => (
             "tpi-reader",
-            "<rect x=\"8\" y=\"2\" width=\"32\" height=\"44\" rx=\"3\" fill=\"url(#tpg-dark)\" stroke=\"#9ca3af\" stroke-width=\".9\"/><path fill=\"#e7e3d8\" d=\"M11 5h26v33H11z\"/><path stroke=\"#6b6b66\" stroke-width=\"1.300\" d=\"M14 11h20M14 15h18M14 19h20M14 23h15M14 27h20M14 31h12\"/>",
+            r##"<ellipse cx="24" cy="44.5" rx="15" ry="2" fill="#000" fill-opacity=".18"/><rect x="8.5" y="4" width="33" height="39.5" rx="4" fill="#4b5563" stroke="#9ca3af" stroke-width=".8"/><rect x="6.5" y="3" width="33" height="39.5" rx="3.5" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".7"/><rect x="9.5" y="6.5" width="22.5" height="32.5" rx="1.5" fill="#f3efe4" stroke="#374151" stroke-width=".9"/><path fill="#ef4444" d="M27 6.5h3v7.5l-1.5-1.6-1.5 1.6z"/><path stroke="#57534e" stroke-width="1.3" stroke-linecap="round" d="M12.5 12h11M12.5 16.5h16.5M12.5 20.5h15M12.5 24.5h16.5M12.5 28.5h13"/><rect x="12.5" y="34.5" width="16.5" height="1.5" rx=".7" fill="#d6d3c9"/><rect x="12.5" y="34.5" width="10" height="1.5" rx=".7" fill="#3b82f6"/><rect x="35" y="16" width="2" height="5" rx="1" fill="#9ca3af"/><rect x="35" y="24" width="2" height="5" rx="1" fill="#9ca3af"/>"##,
         ),
         Icon::Screen => (
             "tpi-screen",
@@ -103,7 +104,11 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
         ),
         Icon::Camera => (
             "tpi-camera",
-            "<rect x=\"12\" y=\"39\" width=\"24\" height=\"6\" rx=\"3\" fill=\"url(#tpg-metal)\"/><path fill=\"#8b95a5\" d=\"M20 32h8v8h-8z\"/><circle cx=\"24\" cy=\"20\" r=\"17\" fill=\"url(#tpg-metal)\"/><circle cx=\"24\" cy=\"20\" r=\"11\" fill=\"url(#tpg-dark)\"/><circle cx=\"24\" cy=\"20\" r=\"5.500\" fill=\"url(#tpg-screen)\"/><circle cx=\"21.500\" cy=\"17.500\" r=\"1.600\" fill=\"#fff\"/>",
+            r##"<rect x="3" y="20" width="5" height="17" rx="1.5" fill="url(#tpg-dark)" stroke="#6b7280" stroke-width=".8"/><path fill="url(#tpg-metal)" stroke="#64748b" stroke-width=".7" stroke-linejoin="round" d="M8 27h9l3 5.5-3.5 2-4.5-4.5H8z"/><g transform="rotate(14 26 20)"><rect x="12" y="11" width="25" height="16" rx="3" fill="url(#tpg-puck)" stroke="#64748b" stroke-width=".8"/><path fill="url(#tpg-metal)" stroke="#64748b" stroke-width=".7" stroke-linejoin="round" d="M12 11h28l4 4H12z"/><ellipse cx="38" cy="19" rx="4.2" ry="7" fill="url(#tpg-dark)" stroke="#4b5563" stroke-width=".7"/><ellipse cx="38.5" cy="19" rx="2.4" ry="4.4" fill="url(#tpg-screen)"/><circle cx="37.8" cy="17.2" r="1" fill="#fff"/><circle cx="29" cy="14" r="1.2" fill="#ef4444"/></g>"##,
+        ),
+        Icon::IndoorCamera => (
+            "tpi-indoorcam",
+            r##"<ellipse cx="24" cy="42.5" rx="12" ry="2.5" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><rect x="20.5" y="34" width="7" height="7" fill="#6b7280"/><rect x="10" y="6" width="28" height="29" rx="11" fill="url(#tpg-puck)" stroke="#94a3b8" stroke-width=".8"/><circle cx="24" cy="19.5" r="10.2" fill="url(#tpg-dark)" stroke="#4b5563" stroke-width=".8"/><circle cx="24" cy="19.5" r="6" fill="url(#tpg-screen)"/><circle cx="24" cy="19.5" r="2.4" fill="#0f172a"/><circle cx="22" cy="17.5" r="1.5" fill="#fff"/><circle cx="24" cy="32.2" r="1.2" fill="#4ade80"/>"##,
         ),
         Icon::Plug => (
             "tpi-plug",
@@ -131,10 +136,10 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
             "tpi-bulb",
             r##"<path fill="url(#tpg-glow)" stroke="#d97706" stroke-width=".8" stroke-linejoin="round" d="M24 4a12.500 12.500 0 0 0-6.500 23.200V31h13v-3.800A12.500 12.500 0 0 0 24 4z"/><path fill="none" stroke="#b45309" stroke-width="1.200" stroke-linecap="round" stroke-linejoin="round" d="M20 26l2-8 2 4 2-4 2 8"/><ellipse cx="19" cy="13" rx="3" ry="5" fill="#fff" fill-opacity=".5" transform="rotate(25 19 13)"/><rect x="17.500" y="31" width="13" height="4.500" rx="1.500" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><rect x="18.500" y="35.500" width="11" height="4" rx="1.500" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><path fill="url(#tpg-dark)" d="M21 39.500h6a3 3 0 0 1-6 0z"/>"##,
         ),
-        // A round wall dial with a heat arc.
+        // A round wall dial with a dark glass face, heat arc and temperature readout.
         Icon::Thermostat => (
             "tpi-thermostat",
-            r##"<circle cx="24" cy="24" r="20" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><circle cx="24" cy="24" r="14.500" fill="url(#tpg-dark)" stroke="#6b7280" stroke-width=".7"/><path fill="none" stroke="#fb923c" stroke-width="3" stroke-linecap="round" d="M14.500 31.500A11 11 0 1 1 33.500 31.500"/><path stroke="#fff" stroke-width="2" stroke-linecap="round" d="M24 24l5-6"/><circle cx="24" cy="24" r="2.200" fill="#fff"/>"##,
+            r##"<circle cx="24" cy="24" r="20.5" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><circle cx="24" cy="24" r="17.8" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width=".8"/><circle cx="24" cy="24" r="15.5" fill="url(#tpg-dark)" stroke="#4b5563" stroke-width=".8"/><circle cx="24" cy="24" r="12" fill="#f97316" fill-opacity=".14"/><path fill="none" stroke="#4b5563" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 2.4" d="M14.5 32.2A12.6 12.6 0 1 1 33.5 32.2"/><path fill="none" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round" d="M14.5 32.2A12.6 12.6 0 0 1 31.2 13.7"/><circle cx="31.2" cy="13.7" r="1.7" fill="#fde047"/><path fill="none" stroke="#f8fafc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M16.2 21.6a2.1 2.1 0 0 1 4.1.4c0 1.7-4.1 3.3-4.1 5.2h4.2M22.5 21.6a2.1 2.1 0 0 1 4.1.4c0 1.7-4.1 3.3-4.1 5.2h4.2"/><circle cx="29.4" cy="20.7" r="1.3" fill="none" stroke="#f8fafc" stroke-width="1.3"/><circle cx="24" cy="32.5" r="1.6" fill="#fb923c"/><path fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.4" stroke-linecap="round" d="M13.5 16c2.6-3.2 6.8-4.8 11.2-4.6"/>"##,
         ),
         // A robot cleaner seen from above.
         Icon::Vacuum => (
@@ -146,15 +151,20 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
             "tpi-hub",
             r##"<rect x="7" y="9" width="34" height="32" rx="10" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><circle cx="24" cy="25" r="10" fill="url(#tpg-dark)"/><circle cx="24" cy="25" r="10" fill="none" stroke="#38bdf8" stroke-width="2.200"/><circle cx="24" cy="25" r="3.200" fill="#7dd3fc"/><path fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.400" stroke-linecap="round" d="M13 14h8"/>"##,
         ),
-        // A ceiling access point: a flat disc with a status light.
+        // A ceiling access point: a low-profile dome with a glowing ring.
         Icon::AccessPoint => (
             "tpi-ap",
-            r##"<ellipse cx="24" cy="42" rx="20" ry="3.500" fill="#000" fill-opacity=".2"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8" d="M4 24v6c0 7 8.500 11 20 11s20-4 20-11v-6z"/><path fill="#000" fill-opacity=".14" d="M4 30c0 7 8.500 11 20 11s20-4 20-11v-3c0 7-8.500 11-20 11S4 34 4 27z"/><ellipse cx="24" cy="24" rx="20" ry="12" fill="url(#tpg-puck)" stroke="#8b95a5" stroke-width=".8"/><ellipse cx="24" cy="24" rx="12.500" ry="7" fill="url(#tpg-puck)" stroke="#cbd5e1" stroke-width="1"/><path fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.600" stroke-linecap="round" d="M9 20c3-4 8-6 14-6"/><ellipse cx="24" cy="25" rx="6.500" ry="3.200" fill="#38bdf8" fill-opacity=".3"/><ellipse cx="24" cy="25" rx="3.500" ry="1.800" fill="#38bdf8"/>"##,
+            r##"<ellipse cx="24" cy="39" rx="19" ry="3.2" fill="#000" fill-opacity=".2"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7" d="M3.5 24c0 8.5 9 13.5 20.5 13.5S44.5 32.5 44.5 24v-2c0 8.5-9 13.5-20.5 13.5S3.5 30.5 3.5 22z"/><path fill="url(#tpg-puck)" stroke="#94a3b8" stroke-width=".8" d="M3.5 22.5C3.5 12 12.2 8.5 24 8.5s20.5 3.5 20.5 14c0 6.8-9 11-20.5 11s-20.5-4.2-20.5-11z"/><ellipse cx="24" cy="20.5" rx="10.2" ry="5.8" fill="#38bdf8" fill-opacity=".26"/><ellipse cx="24" cy="20.5" rx="8.2" ry="4.5" fill="none" stroke="#38bdf8" stroke-width="2.4"/><ellipse cx="24" cy="20.5" rx="8.2" ry="4.5" fill="none" stroke="#e0f2fe" stroke-width=".7" stroke-opacity=".85"/><ellipse cx="24" cy="20.5" rx="5.5" ry="3" fill="url(#tpg-puck)" stroke="#cbd5e1" stroke-width=".6"/><path fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="1.6" stroke-linecap="round" d="M9 16c3-3.2 7.5-4.9 13-5.4"/>"##,
         ),
         // A front-loading washing machine.
         Icon::Appliance => (
             "tpi-appliance",
-            r##"<rect x="7" y="4" width="34" height="40" rx="5" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><path fill="none" stroke="#8b95a5" stroke-width=".8" d="M7 13h34"/><circle cx="14" cy="8.500" r="2.200" fill="#6b7280"/><rect x="29" y="6.500" width="8" height="4.500" rx="1.200" fill="url(#tpg-dark)"/><circle cx="24" cy="29" r="12" fill="url(#tpg-dark)" stroke="#6b7280" stroke-width="1.200"/><circle cx="24" cy="29" r="8.500" fill="url(#tpg-screen)"/><path fill="#fff" fill-opacity=".45" d="M18 27a7 7 0 0 1 8-4 9 9 0 0 0-8 4z"/>"##,
+            r##"<ellipse cx="24" cy="44" rx="16" ry="2" fill="#000" fill-opacity=".18"/><path fill="#f1f5f9" stroke="#94a3b8" stroke-width=".7" stroke-linejoin="round" d="M10 4h28l3 4H7z"/><rect x="7" y="8" width="34" height="35" rx="3" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><path fill="none" stroke="#64748b" stroke-width=".8" d="M7 16h34"/><rect x="9.5" y="10" width="9" height="4" rx="1" fill="#e2e8f0" stroke="#64748b" stroke-width=".6"/><circle cx="24" cy="12" r="2.3" fill="url(#tpg-dark)" stroke="#e5e7eb" stroke-width=".6"/><rect x="30" y="10" width="8.5" height="4" rx="1" fill="#0b0f19"/><path stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" d="M32 12h4.5"/><circle cx="24" cy="29.5" r="11" fill="#e2e8f0" stroke="#64748b" stroke-width=".9"/><circle cx="24" cy="29.5" r="8.8" fill="url(#tpg-dark)"/><circle cx="24" cy="29.5" r="7" fill="url(#tpg-screen)"/><path fill="#1e3a8a" fill-opacity=".45" d="M17.2 30.5c2.2-1.8 4.4 1.8 6.8 0s4.4 1.6 6.8-.2v1a7 7 0 0 1-13.6 0z"/><path fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.4" stroke-linecap="round" d="M19 26.2a6 6 0 0 1 7.2-2.2"/>"##,
+        ),
+        // A stainless two-door refrigerator.
+        Icon::Fridge => (
+            "tpi-fridge",
+            r##"<ellipse cx="24" cy="44.5" rx="14" ry="2" fill="#000" fill-opacity=".18"/><rect x="14" y="42.5" width="3.5" height="2" rx=".7" fill="#374151"/><rect x="30.5" y="42.5" width="3.5" height="2" rx=".7" fill="#374151"/><rect x="11" y="3" width="26" height="40" rx="3.5" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8"/><rect x="13" y="5" width="3.5" height="36" rx="1.5" fill="#fff" fill-opacity=".28"/><path stroke="#64748b" stroke-width="1.3" d="M11 19h26"/><rect x="31.5" y="7" width="2.2" height="9" rx="1.1" fill="#4b5563" stroke="#f8fafc" stroke-width=".5"/><rect x="31.5" y="22" width="2.2" height="14" rx="1.1" fill="#4b5563" stroke="#f8fafc" stroke-width=".5"/><rect x="15" y="8" width="8.5" height="7.5" rx="1.2" fill="url(#tpg-dark)" stroke="#64748b" stroke-width=".6"/><rect x="16.5" y="9.5" width="5.5" height="1.4" rx=".7" fill="#38bdf8"/><circle cx="19.2" cy="13.2" r="1.2" fill="#7dd3fc"/>"##,
         ),
         // A smart lock: a padlock with a status light.
         Icon::Lock => (
@@ -171,14 +181,19 @@ pub fn symbol(icon: Icon) -> (&'static str, &'static str) {
             "tpi-board",
             r##"<rect x="4" y="9" width="40" height="31" rx="3.500" fill="url(#tpg-pcb)" stroke="#166534" stroke-width=".8"/><rect x="16" y="17" width="14" height="14" rx="1.500" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".7"/><rect x="34" y="13" width="10" height="11" rx="1" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><rect x="34" y="27" width="10" height="9" rx="1" fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7"/><path stroke="#fbbf24" stroke-width="1.600" stroke-dasharray="1.600 1.200" d="M8 13h22"/><circle cx="7.500" cy="36.500" r="1.400" fill="#dcfce7"/><circle cx="10.500" cy="36.500" r="1.100" fill="#fbbf24"/><circle cx="13.500" cy="36.500" r="1.100" fill="#4ade80"/>"##,
         ),
-        // A desk phone with a handset and a keypad.
+        // A modern VoIP desk phone with a docked handset and screen.
         Icon::DeskPhone => (
             "tpi-deskphone",
-            r##"<path fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".9" stroke-linejoin="round" d="M7 25h34l4 16H3z"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".8" stroke-linejoin="round" d="M5 12a3 3 0 0 1 3-3h32a3 3 0 0 1 3 3v3a2.500 2.500 0 0 1-2.500 2.500h-4A2.500 2.500 0 0 1 34 15v-1H14v1a2.500 2.500 0 0 1-2.500 2.500h-4A2.500 2.500 0 0 1 5 15z"/><rect x="29" y="28" width="10" height="5" rx="1" fill="#4ade80" fill-opacity=".8"/><g fill="#e5e7eb"><circle cx="12" cy="30" r="1.300"/><circle cx="17" cy="30" r="1.300"/><circle cx="22" cy="30" r="1.300"/><circle cx="11" cy="35" r="1.300"/><circle cx="16.500" cy="35" r="1.300"/><circle cx="22" cy="35" r="1.300"/></g>"##,
+            r##"<ellipse cx="24" cy="43.5" rx="18" ry="2.2" fill="#000" fill-opacity=".2"/><path fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".8" stroke-linejoin="round" d="M8 9h32l4 33H4z"/><rect x="7" y="7" width="8.5" height="32" rx="4" fill="url(#tpg-metal)" stroke="#cbd5e1" stroke-width=".7"/><rect x="19" y="12.5" width="18" height="11" rx="1.5" fill="url(#tpg-screen)" stroke="#93c5fd" stroke-width=".6"/><path stroke="#fff" stroke-opacity=".75" stroke-width="1.3" stroke-linecap="round" d="M22 16.5h8M22 19.5h12"/><g fill="#e5e7eb"><circle cx="21" cy="28" r="1.3"/><circle cx="26.5" cy="28" r="1.3"/><circle cx="32" cy="28" r="1.3"/><circle cx="21" cy="32.5" r="1.3"/><circle cx="26.5" cy="32.5" r="1.3"/><circle cx="32" cy="32.5" r="1.3"/><circle cx="21" cy="37" r="1.3"/><circle cx="26.5" cy="37" r="1.3"/></g><circle cx="32" cy="37" r="1.6" fill="#4ade80"/>"##,
+        ),
+        // A classic red landline phone.
+        Icon::Landline => (
+            "tpi-landline",
+            r##"<ellipse cx="24" cy="42.5" rx="19" ry="2.5" fill="#000" fill-opacity=".2"/><rect x="5" y="34" width="38" height="7" rx="2.5" fill="#7f1d1d" stroke="#fca5a5" stroke-width=".6"/><path fill="url(#tpg-red)" stroke="#fca5a5" stroke-width=".7" stroke-linejoin="round" d="M9 19h30l4 16H5z"/><rect x="15" y="22.5" width="18" height="10" rx="1.8" fill="#7f1d1d" fill-opacity=".85"/><g fill="#fef2f2"><circle cx="19" cy="25.5" r="1.2"/><circle cx="24" cy="25.5" r="1.2"/><circle cx="29" cy="25.5" r="1.2"/><circle cx="19" cy="29.5" r="1.2"/><circle cx="24" cy="29.5" r="1.2"/><circle cx="29" cy="29.5" r="1.2"/></g><path fill="url(#tpg-red)" stroke="#fecaca" stroke-width=".8" stroke-linejoin="round" d="M4 13.5c0-4.2 8-7.5 20-7.5s20 3.3 20 7.5v3.5c0 2-1.8 3-4.2 3H34.5c-2 0-3-1-3-3v-2.2c-4.8-.8-10.2-.8-15 0V17c0 2-1 3-3 3H8.2C5.8 20 4 19 4 17z"/><path fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round" d="M10 10.5c4-1.8 9-2.5 14-2.5s10 .7 14 2.5"/>"##,
         ),
         Icon::Printer => (
             "tpi-printer",
-            "<path fill=\"#f3f4f6\" stroke=\"#8b95a5\" d=\"M13 4h22v14H13z\"/><rect x=\"3\" y=\"17\" width=\"42\" height=\"19\" rx=\"3\" fill=\"url(#tpg-metal)\"/><path fill=\"#f3f4f6\" stroke=\"#8b95a5\" d=\"M12 29h24v15H12z\"/><path stroke=\"#6b7280\" d=\"M16 34h16M16 38h12\"/><circle cx=\"39\" cy=\"22\" r=\"1.600\" fill=\"#4ade80\"/>",
+            r##"<ellipse cx="24" cy="43.5" rx="17" ry="2.2" fill="#000" fill-opacity=".18"/><path fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".7" stroke-linejoin="round" d="M13 4h22l2 11H11z"/><path fill="#f8fafc" stroke="#cbd5e1" stroke-width=".7" stroke-linejoin="round" d="M15.5 6h17l1.5 9H14z"/><path fill="url(#tpg-metal)" stroke="#8b95a5" stroke-width=".7" stroke-linejoin="round" d="M7 15h34l5 8H2z"/><rect x="13" y="16.5" width="22" height="3.2" rx="1" fill="#4b5563" fill-opacity=".4"/><rect x="2" y="23" width="44" height="14" rx="2.5" fill="url(#tpg-dark)" stroke="#9ca3af" stroke-width=".7"/><rect x="6" y="25.5" width="9" height="4.5" rx="1" fill="url(#tpg-screen)" stroke="#93c5fd" stroke-width=".4"/><circle cx="40.5" cy="27.5" r="1.4" fill="#4ade80"/><circle cx="36" cy="27.5" r="1.2" fill="#9ca3af"/><rect x="11" y="32" width="26" height="3.5" rx="1" fill="#0b0f19"/><path fill="#f8fafc" stroke="#cbd5e1" stroke-width=".7" stroke-linejoin="round" d="M14 33.5h20l2 9.5H12z"/><path stroke="#64748b" stroke-width="1.3" stroke-linecap="round" d="M16 36.8h16M15.5 39.8h12"/>"##,
         ),
         Icon::Device => (
             "tpi-device",

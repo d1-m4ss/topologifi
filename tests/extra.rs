@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use topologifi::model::*;
+use topologifi::netlink::attribute;
 use topologifi::traffic::{self, Sample, Traffic};
-use topologifi::tree::{build, peer_id, peer_mac, Icon, Node, Options};
-use topologifi::{alias, dns, json, render, rpc, sources, uci};
+use topologifi::tree::{build, peer_id, peer_mac, switch_mac, Icon, Node, Options};
+use topologifi::{alias, classify, collect, dns, json, pictures, render, rpc, sources, uci};
 
 const fn mac(last: u8) -> Mac {
     [0x02, 0, 0, 0, 0, last]
@@ -1015,4 +1016,318 @@ fn an_access_point_shows_what_it_carries_in_total() {
     // Its own traffic and the phone's: one line, the total.
     let (rate, lines) = rates(Some((2_000_000, 0)));
     assert_eq!((rate, lines), (Some((6_000_000, 0)), vec!["↓ 6.0 Mbit/s ↑ 0".to_string()]));
+}
+
+#[test]
+fn a_guessed_switch_can_be_named_and_made_an_access_point() {
+    let mut s = with_access_point();
+    let key = format_mac(&switch_mac("lan1")).replace(':', "");
+    assert_ne!(switch_mac("lan1"), switch_mac("lan2"));
+    assert_ne!(switch_mac("lan1"), peer_mac("lan1", "", 0));
+
+    // Before any edit: editable via data-key, not yet an access point.
+    let plain = render(&s, &Options::default()).svg;
+    assert!(plain.contains(&format!("data-id=\"sw-lan1\" data-key=\"{key}\"")), "{plain}");
+    assert!(!plain.contains("data-ap=\"1\""), "{plain}");
+
+    // Named and given the Access point picture: keeps wired children and takes Wi-Fi clients.
+    s.aliases = vec![
+        Alias { mac: switch_mac("lan1"), name: "Room AP".into(), icon: "ap".into(), parent: None },
+        Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(switch_mac("lan1")) },
+    ];
+    let tree = build(&s, &Options::default());
+    let sw = get(&tree.root, "sw-lan1");
+    assert_eq!((sw.label.as_str(), sw.icon), ("Room AP", Icon::AccessPoint));
+    assert_eq!(sw.sub, ["3 devices"]);
+    let mut under: Vec<_> = sw.children.iter().map(|c| c.id.clone()).collect();
+    under.sort();
+    assert_eq!(under, [node_id(1), node_id(2), node_id(3)]);
+    assert!(get(&tree.root, "radio-phy1-ap0").children.is_empty());
+    assert_eq!(count(&tree.root, &node_id(2)), 1);
+
+    let svg = render(&s, &Options::default()).svg;
+    assert!(
+        svg.contains(&format!("data-id=\"sw-lan1\" data-key=\"{key}\" data-name=\"Room AP\" data-kind=\"ap\" data-ap=\"1\"")),
+        "{svg}"
+    );
+    assert!(svg.contains(&format!("data-parent=\"{key}\"")), "{svg}");
+
+    // Naming it with "AP" guesses the access point picture automatically.
+    s.aliases = vec![Alias { mac: switch_mac("lan1"), name: "Hallway AP".into(), icon: String::new(), parent: None }];
+    let guessed = build(&s, &Options::default());
+    assert_eq!(get(&guessed.root, "sw-lan1").icon, Icon::AccessPoint);
+
+    // Clearing name and picture removes the stand-in entry completely; "switch" is also a valid choice.
+    let saved = alias::apply(Vec::new(), &key, "Office", "switch", Some("")).unwrap();
+    assert_eq!(saved[0].icon, "switch");
+    assert!(alias::apply(saved, &key, "", "", Some("")).unwrap().is_empty());
+}
+
+#[test]
+fn a_named_switch_stays_on_an_active_port_and_hides_when_unplugged() {
+    // Only one wired device on lan1, plus a Wi-Fi client put under the port's named AP.
+    let mut s = home();
+    s.aliases = vec![
+        Alias { mac: switch_mac("lan1"), name: "Room AP".into(), icon: "ap".into(), parent: None },
+        Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(switch_mac("lan1")) },
+    ];
+    let tree = build(&s, &Options::default());
+    let sw = get(&tree.root, "sw-lan1");
+    assert_eq!((sw.label.as_str(), sw.sub.clone()), ("Room AP", vec!["2 devices".to_string()]));
+
+    // Zero wired devices while the port is still up: the AP stays and keeps its Wi-Fi client.
+    s.fdb.retain(|e| e.mac != mac(1));
+    s.neighbours.retain(|n| n.mac != mac(1));
+    let tree = build(&s, &Options::default());
+    let sw = get(&tree.root, "sw-lan1");
+    assert_eq!((sw.children.len(), sw.sub.clone()), (1, vec!["1 device".to_string()]));
+
+    // Unplugged port (lan2 is down): no switch is drawn and a client bound to it stays on its radio.
+    let mut s = home();
+    s.aliases = vec![
+        Alias { mac: switch_mac("lan2"), name: "Spare AP".into(), icon: "ap".into(), parent: None },
+        Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(switch_mac("lan2")) },
+    ];
+    let tree = build(&s, &show("idle"));
+    assert!(tree.root.find("sw-lan2").is_none());
+    assert!(get(&tree.root, "radio-phy1-ap0").children.iter().any(|c| c.id == node_id(2)));
+}
+
+#[test]
+fn changing_picture_away_from_access_point_detaches_clients() {
+    // Device AP changed to router: clients must stay on their radio instead of moving under it.
+    let mut s = with_access_point();
+    s.aliases = vec![put(3, "router", None), put(2, "", Some(3))];
+    let tree = build(&s, &Options::default());
+    assert!(get(&tree.root, &node_id(3)).children.is_empty());
+    assert!(get(&tree.root, "radio-phy1-ap0").children.iter().any(|c| c.id == node_id(2)));
+
+    // Port switch changed from AP back to switch: Wi-Fi client stays on its radio.
+    s.aliases = vec![
+        Alias { mac: switch_mac("lan1"), name: "Hall".into(), icon: "switch".into(), parent: None },
+        Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(switch_mac("lan1")) },
+    ];
+    let tree = build(&s, &Options::default());
+    assert!(!get(&tree.root, "sw-lan1").children.iter().any(|c| c.id == node_id(2)));
+    assert!(get(&tree.root, "radio-phy1-ap0").children.iter().any(|c| c.id == node_id(2)));
+}
+
+#[test]
+fn own_pictures_match_named_switches_and_vpn_peers() {
+    let mut s = with_access_point();
+    let sw_key = format_mac(&switch_mac("lan1")).replace(':', "");
+    s.aliases = vec![Alias { mac: switch_mac("lan1"), name: "Room AP".into(), icon: "ap".into(), parent: None }];
+    s.tunnels = vec![Tunnel {
+        name: "tailscale0".into(),
+        kind: "Tailscale".into(),
+        peers: vec![Peer { name: "travel-laptop".into(), address: "100.64.0.2".into(), system: "macOS".into(), online: true }],
+    }];
+    let peer_key = peer_id("tailscale0", "travel-laptop", 0).strip_prefix("peer-").unwrap().to_string();
+    s.pictures = vec![format!("{sw_key}.png"), format!("{peer_key}.webp")];
+    let tree = build(&s, &show("vpn"));
+    assert_eq!(get(&tree.root, "sw-lan1").picture.as_deref(), Some(format!("{sw_key}.png").as_str()));
+    assert_eq!(get(&tree.root, &peer_id("tailscale0", "travel-laptop", 0)).picture.as_deref(), Some(format!("{peer_key}.webp").as_str()));
+}
+
+#[test]
+fn infrastructure_does_not_duplicate_device_count_above_a_switch() {
+    let s = with_access_point();
+    let tree = build(&s, &show("infra"));
+    assert_eq!(get(&tree.root, "port-lan1").sub, ["2.5 GbE"]);
+    assert_eq!(get(&tree.root, "sw-lan1").sub, ["2 devices"]);
+}
+
+#[test]
+fn lldp_cache_reuses_before_expiry_and_refreshes_after() {
+    let dir = std::env::temp_dir().join(format!("topologifi-lldp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("lldp");
+    let path = cache.to_str().unwrap();
+    let sample = "lldp.lan1.via=LLDP\nlldp.lan1.chassis.name=sw1\n";
+    let mut calls = 0;
+
+    let first = sources::lldp_cached(path, 100, || {
+        calls += 1;
+        sample.into()
+    });
+    assert_eq!((calls, first.len(), first[0].name.as_str()), (1, 1, "sw1"));
+
+    let cached = sources::lldp_cached(path, 110, || {
+        calls += 1;
+        "lldp.lan1.via=LLDP\nlldp.lan1.chassis.name=sw2\n".into()
+    });
+    assert_eq!((calls, cached.len(), cached[0].name.as_str()), (1, 1, "sw1"));
+
+    let refreshed = sources::lldp_cached(path, 125, || {
+        calls += 1;
+        "lldp.lan1.via=LLDP\nlldp.lan1.chassis.name=sw2\n".into()
+    });
+    assert_eq!((calls, refreshed.len(), refreshed[0].name.as_str()), (2, 1, "sw2"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn wireguard_recognises_ipv4_and_ipv6_default_routes_only_for_zero_prefix() {
+    let dump = "\
+wg0\tpriv\tpub\t51820\toff
+wg0\tAAAAAAkey1=\tpsk\t1.2.3.4:51820\t0.0.0.0/0\t1000\t0\t0\t25
+wg0\tBBBBBBkey2=\tpsk\t1.2.3.4:51820\t::/0\t1000\t0\t0\t25
+wg0\tCCCCCCkey3=\tpsk\t1.2.3.4:51820\t0.0.0.0/32\t1000\t0\t0\t25
+";
+    let tunnels = sources::parse_wireguard(dump, &HashMap::new(), 1050);
+    let peers = &tunnels[0].peers;
+    assert_eq!(peers[0].address, "default route");
+    assert_eq!(peers[1].address, "default route");
+    assert_eq!(peers[2].address, "0.0.0.0");
+}
+
+#[test]
+fn dns_answer_rejects_error_rcode() {
+    let query = dns::query(9, "a.example", dns::IN);
+    let mut answer = query.clone();
+    answer[2..4].copy_from_slice(&0x8183u16.to_be_bytes()); // NXDOMAIN (RCODE=3)
+    answer[6..8].copy_from_slice(&1u16.to_be_bytes());
+    answer.extend([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, 0, 6, 5]);
+    answer.extend(b"hello");
+    assert_eq!(dns::answer(&answer, 9), None);
+}
+
+#[test]
+fn conntrack_handles_ipv6_and_malformed_lines_without_panicking() {
+    let home: HashSet<IpAddr> = [ip("2001:db8::10"), ip("192.168.1.10")].into();
+    let table = concat!(
+        "ipv6 10 tcp 6 100 ESTABLISHED src=2001:db8::10 dst=2606:4700:4700::1111 sport=1234 dport=443 packets=1 bytes=120 ",
+        "src=2606:4700:4700::1111 dst=2001:db8::10 sport=443 dport=1234 packets=2 bytes=900 [ASSURED]\n",
+        // Extra src/bytes tokens beyond the expected pair must be skipped cleanly.
+        "ipv4 2 tcp 6 10 src=192.168.1.10 dst=198.51.100.7 sport=1 dport=2 bytes=10 ",
+        "src=198.51.100.7 dst=192.168.1.10 sport=2 dport=1 bytes=20 src=192.168.1.10 bytes=30\n",
+    );
+    let flows = traffic::parse_conntrack(table, &home);
+    assert_eq!(flows.len(), 1);
+    assert_eq!((flows[0].device, flows[0].down, flows[0].up), (ip("2001:db8::10"), 900, 120));
+}
+
+#[test]
+fn measure_works_with_lockfile_for_sequential_samples() {
+    let dir = std::env::temp_dir().join(format!("topologifi-measure-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = dir.join("traffic");
+    let path = state.to_str().unwrap();
+
+    let first = sources::measure(path, Sample { at_ms: 10_000, wan: (1_000, 500), ..Sample::default() }, &[]);
+    assert_eq!(first.wan, None);
+    let second = sources::measure(path, Sample { at_ms: 15_000, wan: (6_000, 1_500), ..Sample::default() }, &[]);
+    assert_eq!(second.wan, Some((8_000, 1_600)));
+    assert!(dir.join("traffic.lock").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pppoe_local_address_wins_and_cgnat_is_not_public() {
+    use std::net::Ipv4Addr;
+    let mut msg = vec![2, 32, 0, 0];
+    msg.extend(9u32.to_ne_bytes());
+    // IFA_ADDRESS = ISP peer 10.0.0.1, IFA_LOCAL = router public IP 93.184.216.34
+    msg.extend(attribute(1, &[10, 0, 0, 1]));
+    msg.extend(attribute(2, &[93, 184, 216, 34]));
+    assert_eq!(collect::parse_address(&msg), Some((9, IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)))));
+
+    assert!(!collect::routable_ipv4(Ipv4Addr::new(100, 64, 0, 1)));
+    assert!(!collect::routable_ipv4(Ipv4Addr::new(198, 51, 100, 1)));
+    assert!(!collect::routable_ipv4(Ipv4Addr::new(192, 168, 1, 1)));
+    assert!(collect::routable_ipv4(Ipv4Addr::new(93, 184, 216, 34)));
+}
+
+#[test]
+fn lldp_switch_with_ip_keeps_device_count_in_infrastructure_view() {
+    let mut s = with_access_point();
+    s.lldp = sources::parse_lldp(
+        "lldp.lan1.via=LLDP\nlldp.lan1.chassis.name=office-switch\nlldp.lan1.chassis.mgmt-ip=192.168.1.2\n",
+    );
+    let tree = build(&s, &show("infra"));
+    assert_eq!(get(&tree.root, "port-lan1").sub, ["2.5 GbE"]);
+    assert_eq!(get(&tree.root, "sw-lan1").sub, ["192.168.1.2", "2 devices"]);
+}
+
+#[test]
+fn unnamed_port_switch_made_an_access_point_uses_access_point_label() {
+    let mut s = with_access_point();
+    s.aliases = vec![Alias { mac: switch_mac("lan1"), name: String::new(), icon: "ap".into(), parent: None }];
+    let tree = build(&s, &Options::default());
+    let sw = get(&tree.root, "sw-lan1");
+    assert_eq!((sw.label.as_str(), sw.icon), ("Access point", Icon::AccessPoint));
+}
+
+#[test]
+fn down_port_with_stale_fdb_dims_switch_and_rejects_online_clients() {
+    let mut s = with_access_point();
+    for link in &mut s.links {
+        if link.name == "lan1" {
+            link.up = false;
+        }
+    }
+    s.aliases = vec![
+        Alias { mac: switch_mac("lan1"), name: "Hall AP".into(), icon: "ap".into(), parent: None },
+        Alias { mac: mac(2), name: String::new(), icon: String::new(), parent: Some(switch_mac("lan1")) },
+    ];
+    let tree = build(&s, &Options::default());
+    let sw = get(&tree.root, "sw-lan1");
+    assert!(sw.dimmed);
+    assert!(get(&tree.root, "radio-phy1-ap0").children.iter().any(|c| c.id == node_id(2)));
+    assert!(!sw.children.iter().any(|c| c.id == node_id(2)));
+}
+
+#[test]
+fn own_pictures_ignore_switch_png_for_unnamed_and_match_lldp_and_named_sw() {
+    // Unnamed guessed switch does not pick up switch.png; sw-lan1.png works for both guessed and LLDP.
+    let mut s = with_access_point();
+    s.pictures = vec!["switch.png".into(), "sw-lan1.png".into(), "room-ap.png".into()];
+    let guessed = build(&s, &Options::default());
+    assert_eq!(get(&guessed.root, "sw-lan1").picture.as_deref(), Some("sw-lan1.png"));
+
+    // Only switch.png present -> unnamed switch must NOT take it.
+    s.pictures = vec!["switch.png".into()];
+    let no_generic = build(&s, &Options::default());
+    assert_eq!(get(&no_generic.root, "sw-lan1").picture, None);
+
+    // Custom named switch picks up slug of its name (room-ap.png).
+    s.pictures = vec!["room-ap.png".into()];
+    s.aliases = vec![Alias { mac: switch_mac("lan1"), name: "Room AP".into(), icon: "ap".into(), parent: None }];
+    let named = build(&s, &Options::default());
+    assert_eq!(get(&named.root, "sw-lan1").picture.as_deref(), Some("room-ap.png"));
+
+    // LLDP switch also matches sw-lan1.png by id.
+    let mut lldp = with_access_point();
+    lldp.lldp = sources::parse_lldp("lldp.lan1.via=LLDP\nlldp.lan1.chassis.name=core-sw\n");
+    lldp.pictures = vec!["sw-lan1.png".into()];
+    let lldp_tree = build(&lldp, &Options::default());
+    assert_eq!(get(&lldp_tree.root, "sw-lan1").picture.as_deref(), Some("sw-lan1.png"));
+}
+
+#[test]
+fn wireguard_detects_default_route_in_comma_separated_allowed_ips() {
+    let dump = "\
+wg0\tpriv\tpub\t51820\toff
+wg0\tAAAAAAkey1=\tpsk\t1.2.3.4:51820\t10.9.0.1/32, 0.0.0.0/0, ::/0\t1000\t0\t0\t25
+";
+    let tunnels = sources::parse_wireguard(dump, &HashMap::new(), 1050);
+    assert_eq!(tunnels[0].peers[0].address, "default route");
+}
+
+#[test]
+fn new_icon_choices_resolve_and_classify() {
+    for &icon in &pictures::CHOICES {
+        let id = pictures::symbol(icon).0.strip_prefix("tpi-").unwrap();
+        assert_eq!(pictures::by_name(id), Some(icon));
+    }
+    assert_eq!(pictures::by_name("fridge"), Some(Icon::Fridge));
+    assert_eq!(pictures::by_name("landline"), Some(Icon::Landline));
+    assert_eq!(pictures::by_name("indoorcam"), Some(Icon::IndoorCamera));
+    assert_eq!(pictures::by_name("switch"), Some(Icon::Switch));
+
+    assert_eq!(classify::guess_icon("kitchen-fridge", true, 1), Icon::Fridge);
+    assert_eq!(classify::guess_icon("baby-cam", true, 1), Icon::IndoorCamera);
+    assert_eq!(classify::guess_icon("landline-ata", false, 1), Icon::Landline);
+    assert_eq!(classify::guess_icon("miele-dishwasher", true, 1), Icon::Appliance);
+    assert_eq!(classify::guess_icon("hikvision-front", false, 1), Icon::Camera);
 }

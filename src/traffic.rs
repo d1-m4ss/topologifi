@@ -3,7 +3,7 @@
 //! request and the previous one, kept in a small file in /tmp.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::fmt::Write as _;
 use std::net::IpAddr;
 
 /// Bytes of one connection between a device of the LAN and the internet.
@@ -44,33 +44,59 @@ pub fn internet(address: &IpAddr) -> bool {
     }
 }
 
+fn fnv_mix(hash: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *hash ^= u64::from(b);
+        *hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    *hash ^= 0xff;
+    *hash = hash.wrapping_mul(0x0100_0000_01b3);
+}
+
 /// `/proc/net/nf_conntrack`. Each line names both directions: the first
 /// `src=… bytes=…` is the side that opened the connection, the second the reply.
 pub fn parse_conntrack(text: &str, home: &HashSet<IpAddr>) -> Vec<Flow> {
     let mut flows = Vec::new();
     for line in text.lines() {
-        let mut ends: Vec<(Option<IpAddr>, Option<IpAddr>)> = Vec::with_capacity(2);
-        let mut bytes = Vec::with_capacity(2);
-        let mut hasher = DefaultHasher::new();
-        line.split_whitespace().nth(2).hash(&mut hasher);
-        for word in line.split_whitespace() {
+        let mut ends: [(Option<IpAddr>, Option<IpAddr>); 2] = [(None, None); 2];
+        let mut end_count = 0usize;
+        let mut bytes = [0u64; 2];
+        let mut byte_count = 0usize;
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for (i, word) in line.split_whitespace().enumerate() {
+            if i == 2 {
+                fnv_mix(&mut hash, word.as_bytes());
+            }
             let Some((key, value)) = word.split_once('=') else { continue };
             match key {
-                "src" => ends.push((value.parse().ok(), None)),
+                "src" => {
+                    if end_count < 2 {
+                        ends[end_count] = (value.parse().ok(), None);
+                    }
+                    end_count += 1;
+                }
                 "dst" => {
-                    if let Some(end) = ends.last_mut() {
-                        end.1 = value.parse().ok();
+                    if (1..=2).contains(&end_count) {
+                        ends[end_count - 1].1 = value.parse().ok();
                     }
                 }
-                "bytes" => bytes.push(value.parse::<u64>().unwrap_or(0)),
+                "bytes" => {
+                    if byte_count < 2 {
+                        bytes[byte_count] = value.parse::<u64>().unwrap_or(0);
+                    }
+                    byte_count += 1;
+                }
                 _ => {}
             }
             // The original direction identifies the connection.
-            if ends.len() == 1 && matches!(key, "src" | "dst" | "sport" | "dport" | "id") {
-                word.hash(&mut hasher);
+            if end_count == 1 && matches!(key, "src" | "dst" | "sport" | "dport" | "id") {
+                fnv_mix(&mut hash, word.as_bytes());
             }
         }
-        let (&[(Some(source), Some(target)), (Some(replier), _)], &[forward, back]) = (ends.as_slice(), bytes.as_slice()) else {
+        if end_count != 2 || byte_count != 2 {
+            continue;
+        }
+        let ([(Some(source), Some(target)), (Some(replier), _)], [forward, back]) = (ends, bytes) else {
             continue;
         };
         let (device, down, up) = if home.contains(&source) && internet(&target) && !home.contains(&target) {
@@ -81,7 +107,7 @@ pub fn parse_conntrack(text: &str, home: &HashSet<IpAddr>) -> Vec<Flow> {
         } else {
             continue;
         };
-        flows.push(Flow { key: hasher.finish(), device, down, up });
+        flows.push(Flow { key: hash, device, down, up });
     }
     flows
 }
@@ -90,7 +116,7 @@ pub fn encode(sample: &Sample) -> String {
     let mut out = format!("{} {} {}\n", sample.at_ms, sample.wan.0, sample.wan.1);
     for (key, (down, up)) in &sample.flows {
         let missed = sample.missed.get(key).copied().unwrap_or(0);
-        out.push_str(&format!("{key} {down} {up} {missed}\n"));
+        let _ = writeln!(out, "{key} {down} {up} {missed}");
     }
     out
 }

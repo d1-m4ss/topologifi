@@ -15,9 +15,9 @@ const INTERVAL = 5000;
 const SOON = 2200;
 const KEY = 'luci-app-topologifi';
 const DEFAULTS = [ 'signal', 'vpn', 'new' ];
-const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'plug', 'speaker', 'watch', 'console', 'streamer', 'printer', 'router', 'device', 'bulb', 'thermostat', 'vacuum', 'hub', 'ap', 'appliance', 'lock', 'sensor', 'board', 'deskphone' ];
+const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'indoorcam', 'plug', 'speaker', 'watch', 'console', 'streamer', 'printer', 'router', 'switch', 'device', 'bulb', 'thermostat', 'vacuum', 'hub', 'ap', 'appliance', 'fridge', 'lock', 'sensor', 'board', 'deskphone', 'landline' ];
 /* the picklist reads in alphabetical order of what the owner sees */
-const KIND_NAMES = { ap: 'access point', appliance: 'home appliance', board: 'single-board computer (Raspberry Pi)', bulb: 'light bulb', console: 'game console', deskphone: 'desk phone', hub: 'smart-home hub', lock: 'smart lock', sensor: 'sensor', thermostat: 'thermostat', vacuum: 'robot vacuum', iphone: 'iPhone', plug: 'smart plug', reader: 'e-reader', screen: 'TV or screen', streamer: 'TV box (Apple TV)' };
+const KIND_NAMES = { ap: 'access point', appliance: 'home appliance', board: 'single-board computer (Raspberry Pi)', bulb: 'light bulb', camera: 'camera (outdoor)', console: 'game console', deskphone: 'desk phone (VoIP)', fridge: 'fridge', hub: 'smart-home hub', indoorcam: 'camera (indoor)', landline: 'desk phone (classic)', lock: 'smart lock', sensor: 'sensor', thermostat: 'thermostat', vacuum: 'robot vacuum', iphone: 'iPhone', plug: 'smart plug', reader: 'e-reader', screen: 'TV or screen', streamer: 'TV box (Apple TV)' };
 const kindName = (k) => KIND_NAMES[k] || k;
 /* an option whose label is always text: device names are not trusted as HTML */
 const optionOf = (value, label) => Object.assign(text('option', label), { value });
@@ -235,6 +235,7 @@ return view.extend({
 				this.go(this.at + (ev.shiftKey ? -1 : 1));
 			}
 			else if (ev.key == 'Escape') {
+				ev.stopPropagation();
 				finding(false);
 			}
 		} });
@@ -265,6 +266,8 @@ return view.extend({
 				this.full(false);
 		});
 		document.addEventListener('keydown', (ev) => {
+			if (ev.key == 'Escape' && !this.card.hidden)
+				return this.details(null);
 			if (ev.key == 'Escape' && ev.target.tagName != 'INPUT' && !document.fullscreenElement && this.layout.classList.contains('tp-full'))
 				this.full(false);
 		});
@@ -362,7 +365,7 @@ return view.extend({
 		/* a MAC may be typed without colons or with dashes */
 		const mac = /^[0-9a-f]{2}([:-]?[0-9a-f]{2}){2,5}$/.test(wanted) ? wanted.replace(/[:-]/g, '') : null;
 		return [ ...this.canvas.querySelectorAll('.tp-node') ].filter((node) => {
-			if (!/^(c-|peer-|gateway$)/.test(node.getAttribute('data-id')))
+			if (!/^(c-|peer-|sw-|gateway$)/.test(node.getAttribute('data-id')))
 				return false;
 			const about = [ ...node.querySelectorAll('title, text') ].map((t) => t.textContent).join('\n').toLowerCase();
 			return about.includes(wanted) || (mac && about.replace(/:/g, '').includes(mac));
@@ -414,7 +417,7 @@ return view.extend({
 		const svg = this.canvas.firstElementChild.cloneNode(true);
 		/* the hover texts and ids carry MAC addresses: not for a shared picture */
 		svg.querySelectorAll('title, .tp-found').forEach((e) => e.remove());
-		svg.querySelectorAll('*').forEach((e) => [ 'data-id', 'data-fold', 'data-name', 'data-kind', 'data-new' ].forEach((a) => e.removeAttribute(a)));
+		svg.querySelectorAll('*').forEach((e) => [ 'data-id', 'data-key', 'data-fold', 'data-name', 'data-kind', 'data-parent', 'data-ap', 'data-new' ].forEach((a) => e.removeAttribute(a)));
 		/* so does the label of a device that has no other name */
 		svg.querySelectorAll('text').forEach((t) =>
 			t.textContent = t.textContent.replace(/\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b/gi, _('unnamed device')));
@@ -475,8 +478,12 @@ return view.extend({
 
 	/* light text means a dark theme; checked each time, themes switch live */
 	backdrop() {
+		const color = getComputedStyle(this.layout).color;
+		if (color === this.lastColor)
+			return;
+		this.lastColor = color;
 		this.probe = this.probe || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-		this.probe.fillStyle = getComputedStyle(this.layout).color;
+		this.probe.fillStyle = color;
 		this.probe.fillRect(0, 0, 1, 1);
 		const [ r, g, b ] = this.probe.getImageData(0, 0, 1, 1).data;
 		this.page.classList.toggle('tp-dark', r * 299 + g * 587 + b * 114 > 128000);
@@ -541,8 +548,9 @@ return view.extend({
 		callRender(...wanted).then((r) => {
 			if (!r || !r.svg)
 				throw new Error(r && r.error || _('empty answer'));
-			if (this.seen.size > 15)
-				this.seen.clear();
+			this.seen.delete(key);
+			if (this.seen.size >= 16)
+				this.seen.delete(this.seen.keys().next().value);
 			this.seen.set(key, r);
 			if (/class="tp-link"[^>]*>measuring…</.test(r.svg))
 				wait = SOON;
@@ -584,49 +592,88 @@ return view.extend({
 	/* details of a node; for a device also its name and picture */
 	details(node) {
 		this.card.hidden = !node;
-		if (!node)
+		if (!node) {
+			this.opened = null;
 			return;
+		}
+		const opened = this.opened = {};
 		const tip = node.querySelector('title')?.textContent;
 		const lines = tip ? tip.split('\n') : [ ...node.querySelectorAll('text') ].map((t) => t.textContent);
 		const close = E('button', { 'type': 'button', 'class': 'btn cbi-button tp-close', 'click': () => this.details(null) }, '×');
 		this.card.replaceChildren(close, ...lines.filter((l) => l).map((l, i) => text('div', l, i ? '' : 'tp-title')));
 
 		const id = node.getAttribute('data-id');
-		const owner = id.match(/^(?:c|peer)-([0-9a-f]{12})$/);
-		if (!owner)
+		const keyOf = (g) => g.getAttribute('data-key') || g.getAttribute('data-id')?.match(/^(?:c|peer)-([0-9a-f]{12})$/)?.[1] || null;
+		const own = keyOf(node);
+		if (!own)
 			return;
 		const name = E('input', { 'type': 'text', 'maxlength': 40, 'placeholder': _('Automatic name') });
 		name.value = node.getAttribute('data-name') || '';
 		const kind = E('select', {}, [ E('option', { 'value': '' }, _('Automatic picture')), ...KINDS.map((k) => [ k, kindName(k) ]).sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())).map(([ k, label ]) => E('option', { 'value': k }, label)) ]);
 		kind.value = node.getAttribute('data-kind') || '';
 		/* which access point a device is on: the router cannot tell, the owner can */
-		const own = owner[1];
+		const labelOf = (g) => {
+			const custom = g.getAttribute('data-name');
+			if (custom)
+				return custom;
+			const base = g.querySelector('title')?.textContent.split('\n')[0]
+				|| [ ...g.querySelectorAll('.tp-label') ].map((t) => t.textContent).join(' ');
+			const swPort = g.getAttribute('data-id')?.match(/^sw-(.+)$/)?.[1];
+			return swPort ? `${base} (${swPort})` : base;
+		};
 		const aps = id.startsWith('c-') ? [ ...this.canvas.querySelectorAll('[data-ap]') ]
-			.map((g) => [ g.getAttribute('data-id').slice(2), [ ...g.querySelectorAll('.tp-label') ].map((t) => t.textContent).join(' ') ])
-			.filter(([ mac ]) => mac !== own)
+			.map((g) => [ keyOf(g), labelOf(g) ])
+			.filter(([ mac ]) => mac && mac !== own)
 			.sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase())) : [];
-		const parent = E('select', { 'title': _('Connected to') }, [
-			E('option', { 'value': '' }, aps.length ? _('Connected to: automatic') : _('Give an access point the Access point picture to pick it here')),
-			...aps.map(([ mac, label ]) => optionOf(mac, _('Connected to: %s').format(label)))
-		]);
+		const parent = E('select', {}, [ E('option', { 'value': '' }, _('Automatic')), ...aps.map(([ mac, label ]) => optionOf(mac, label)) ]);
 		const current = node.getAttribute('data-parent') || '';
 		/* an access point that is not drawn now (offline) stays chosen, or Save would forget it */
 		if (current && !aps.some(([ mac ]) => mac === current))
-			parent.append(optionOf(current, _('Connected to: an access point that is not shown')));
+			parent.append(optionOf(current, _('An access point that is not shown')));
 		parent.value = current;
 		parent.disabled = !aps.length && !current;
-		const save = () => callAlias(own, name.value, kind.value, parent.value).then((r) => {
-			if (r?.error)
-				throw new Error(r.error);
-			this.details(null);
-			/* the old answers still carry the old name */
-			this.seen.clear();
-			this.refresh();
-		}).catch((e) => this.card.append(text('div', _('Not saved: %s').format(e.message))));
-		this.card.append(name, kind);
+		/* every field says what it is; the access point one also says how to get a choice into it */
+		const field = (caption, control, hint) => [ text('div', caption, 'tp-field'), control, ...(hint ? [ text('div', hint, 'tp-hint') ] : []) ];
+		const err = text('div', '', 'tp-err');
+		err.hidden = true;
+		const saveBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-save' }, _('Save'));
+		const save = () => {
+			if (saveBtn.disabled)
+				return;
+			saveBtn.disabled = true;
+			err.hidden = true;
+			callAlias(own, name.value, kind.value, parent.value).then((r) => {
+				if (r?.error)
+					throw new Error(r.error);
+				if (this.opened === opened)
+					this.details(null);
+				/* the old answers still carry the old name */
+				this.seen.clear();
+				this.refresh();
+			}).catch((e) => {
+				saveBtn.disabled = false;
+				if (this.opened === opened && !this.card.hidden) {
+					err.textContent = _('Not saved: %s').format(e.message);
+					err.hidden = false;
+				}
+				else {
+					this.say(_('Not saved: %s').format(e.message), true);
+				}
+			});
+		};
+		saveBtn.addEventListener('click', save);
+		name.addEventListener('keydown', (ev) => {
+			if (ev.key == 'Enter') {
+				ev.preventDefault();
+				save();
+			}
+		});
+		this.card.append(...field(_('Name'), name), ...field(_('Picture'), kind));
 		if (id.startsWith('c-'))
-			this.card.append(parent);
-		this.card.append(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-save', 'click': save }, _('Save')));
+			this.card.append(...field(_('Connected to'), parent, parent.disabled
+				? _('No access points yet. To add one: open that access point, set its picture to “Access point” and save. Devices can then be put under it here.')
+				: _('The router cannot tell which access point a device uses. Pick it here and the device is drawn under that access point.')));
+		this.card.append(err, saveBtn);
 		if (node.hasAttribute('data-new'))
 			this.card.append(E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': () => this.recognise([ id.slice(2) ]) }, _('This is mine')));
 	},

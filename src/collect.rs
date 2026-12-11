@@ -223,9 +223,17 @@ fn default_routes(socket: &mut Socket, links: &HashMap<u32, Link>) -> Vec<Defaul
 /// An RTM_NEWADDR message: interface index and address.
 pub fn parse_address(message: &[u8]) -> Option<(u32, IpAddr)> {
     const IFA_ADDRESS: u16 = 1;
+    const IFA_LOCAL: u16 = 2;
     let index = u32::from_ne_bytes(message.get(4..8)?.try_into().unwrap());
-    let address = attributes(message.get(8..)?).find(|(kind, _)| *kind == IFA_ADDRESS).and_then(|(_, v)| ip_value(v))?;
-    Some((index, address))
+    let (mut address, mut local) = (None, None);
+    for (kind, value) in attributes(message.get(8..)?) {
+        match kind {
+            IFA_ADDRESS => address = ip_value(value),
+            IFA_LOCAL => local = ip_value(value),
+            _ => {}
+        }
+    }
+    Some((index, local.or(address)?))
 }
 
 fn address_of(socket: &mut Socket, index: u32) -> Option<IpAddr> {
@@ -233,6 +241,28 @@ fn address_of(socket: &mut Socket, index: u32) -> Option<IpAddr> {
     request[0] = AF_INET;
     let messages = socket.request(RTM_GETADDR, nl::F_REQUEST | nl::F_DUMP, &request).ok()?;
     messages.iter().filter_map(|m| parse_address(m)).find(|(i, _)| *i == index).map(|(_, a)| a)
+}
+
+pub fn routable_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    let cgnat = a == 100 && (b & 0xc0) == 64;
+    let benchmark = a == 198 && (b & 0xfe) == 18;
+    let doc = (a == 192 && b == 0 && c == 2)
+        || (a == 198 && b == 51 && c == 100)
+        || (a == 203 && b == 0 && c == 113);
+    crate::traffic::internet(&IpAddr::V4(ip)) && !cgnat && !benchmark && !doc
+}
+
+/// Public IPv4 address of the default-route interface, if the router itself has one.
+pub fn public_ipv4() -> Option<Ipv4Addr> {
+    let mut socket = Socket::open(nl::ROUTE).ok()?;
+    let by_index = links(&mut socket).ok()?;
+    let route = default_routes(&mut socket, &by_index).into_iter().min_by_key(|r| r.metric)?;
+    let (&index, _) = by_index.iter().find(|(_, l)| l.name == route.device)?;
+    match address_of(&mut socket, index)? {
+        IpAddr::V4(ip) if routable_ipv4(ip) => Some(ip),
+        _ => None,
+    }
 }
 
 fn genl_header(command: u8) -> Vec<u8> {

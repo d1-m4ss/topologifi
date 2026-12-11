@@ -35,6 +35,7 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 New pictures to pick for a device (and guessed from its name): TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, smart lock, sensor, single-board computer, desk phone; the picklist is alphabetical
 - 🆕 VPN peers and containers can be renamed and given a picture too (click the node); a horizontal list of many devices is now connected to its line in every column
 - 🆕 More than one access point? Give a device the "Access point" picture, then open any other device and pick "Connected to" to put it under that access point (the router cannot tell which one a Wi-Fi client uses)
+- 🆕 An inferred "Switch" behind a wired port can now be clicked, renamed and given a picture (saved per port; set it to "Access point" to attach Wi-Fi clients under it), and the picture set adds refrigerator, classic desk phone and indoor camera alongside redrawn access point, thermostat, printer, appliance, e-reader, desk phone and camera icons
 
 **🖼️ Your devices**
 
@@ -198,7 +199,7 @@ Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/d
 
 | You see | It means |
 |---|---|
-| Switch, N devices | several MAC addresses behind one socket: a switch, access point or hypervisor |
+| Switch, N devices | several MAC addresses behind one socket: a switch, access point or hypervisor (click to rename it or change its picture) |
 | Unknown port | the device answers, but the bridge no longer remembers its port |
 | Offline | known from static leases or DHCP, not seen now |
 | weak signal | the Wi-Fi signal is worse than −70 dBm |
@@ -212,7 +213,7 @@ Devices sharing one static name (phones with random MAC addresses) are drawn onc
 
 ## 🔒 Privacy and security
 
-- Nothing leaves the router, with one exception you have to tick: **Provider name** asks Cloudflare and Team Cymru
+- Nothing leaves the router, with one exception you have to tick: **Provider name** asks Team Cymru (and Cloudflare if the router has no public IPv4)
   over DNS which network your public address belongs to, normally once a day (and again after a reboot or a failed
   try).
 - A saved picture of the map has no MAC addresses, but it does show names and IP addresses.
