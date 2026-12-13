@@ -32,10 +32,9 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 Moving dashes stand still when your system asks for less motion; an Animated / Paused toggle in the panel (shown only then) lets them move anyway
 - 🆕 Redesigned panel and toolbar: segmented controls, grouped filters, one-click "Clear filters", icon buttons with tooltips and light/dark colours that follow your theme
 - 🆕 Redrawn icons for ports, switches, the internet, Wi-Fi, VPN and containers, in the style of the device pictures
-- 🆕 New pictures to pick for a device (and guessed from its name): TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, smart lock, sensor, single-board computer, desk phone; the picklist is alphabetical
+- 🆕 Over 30 pictures to pick for a device (and guessed from its name) in an alphabetical list: TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, refrigerator, smart lock, sensor, single-board computer, modern and classic desk phones, outdoor and indoor cameras, e-reader, printer and more
 - 🆕 VPN peers and containers can be renamed and given a picture too (click the node); a horizontal list of many devices is now connected to its line in every column
-- 🆕 More than one access point? Give a device the "Access point" picture, then open any other device and pick "Connected to" to put it under that access point (the router cannot tell which one a Wi-Fi client uses)
-- 🆕 An inferred "Switch" behind a wired port can now be clicked, renamed and given a picture (saved per port; set it to "Access point" to attach Wi-Fi clients under it), and the picture set adds refrigerator, classic desk phone and indoor camera alongside redrawn access point, thermostat, printer, appliance, e-reader, desk phone and camera icons
+- 🆕 More than one access point? Give any device — or an inferred "Switch" behind a wired port — the "Access point" picture (and your own name), then open any other device and pick "Connected to" to put it under that access point (saved across reboots, with traffic summed on the AP; the router cannot tell which one a Wi-Fi client uses)
 
 **🖼️ Your devices**
 
@@ -44,8 +43,8 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 
 **🪶 On the router**
 
-- No daemon: it runs only while the page is open
-- A 0.7 MB static binary, one picture in about 40 ms on a GL-MT6000
+- No daemon, zero idle CPU/RAM: runs only while the page is open, with nothing kept in memory after you close the tab
+- A 0.8 MB static Rust binary (no extra dependencies), one picture in about 40 ms on a GL-MT6000
 - 🆕 OpenWrt 24.10 as well as 25.12 and newer
 - Light and dark, following the LuCI theme
 
@@ -166,7 +165,7 @@ Attended Sysupgrade (`owut`) builds images from official packages only, so leave
 ## 🖱️ Using it
 
 - **Drag** to move, **wheel or pinch** to zoom, click the blue dot to **fold** a branch.
-- Click a device for its details; there you can **rename** it or change its picture.
+- Click a device, VPN peer, container or inferred wired switch for its details; there you can **rename** it, change its **picture**, or pick **Connected to** to place it under an access point (**Enter** saves, **Esc** closes).
 - Tick **Show internet traffic** to see who is online right now.
 - **Find** takes a name, an IP or a MAC address; Enter goes to the next match.
 - **Download** saves the whole map as PNG or SVG.
