@@ -3,6 +3,7 @@
 
 pub mod alias;
 pub mod classify;
+pub mod collector;
 pub mod collect;
 pub mod dns;
 pub mod ethtool;
@@ -11,6 +12,7 @@ pub mod layout;
 pub mod model;
 pub mod net;
 pub mod pictures;
+pub mod remote;
 pub mod netlink;
 pub mod rpc;
 pub mod sources;

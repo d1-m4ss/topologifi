@@ -27,6 +27,19 @@ fn main() -> ExitCode {
             sources::refresh_provider();
             return ExitCode::SUCCESS;
         }
+        // The background collectors, run by the init script.
+        ["daemon"] => topologifi::collector::daemon(),
+        // Every collector once, for trying a configuration by hand.
+        ["collect"] => {
+            let results = topologifi::collector::once();
+            for (name, ok) in &results {
+                println!("{name}: {}", if *ok { "ok" } else { "failed" });
+            }
+            if results.is_empty() {
+                println!("no collectors configured in {}", topologifi::collector::CONFIG);
+            }
+            return if results.iter().all(|r| r.1) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
         ["call", "render"] => {
             let options = rpc::options(&arguments());
             match collect::snapshot(&options) {

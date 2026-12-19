@@ -1,0 +1,76 @@
+#!/bin/sh
+# Collector (plugin): ports and MAC table of a TP-Link JetStream switch
+# (TL-SG3xxx family; CLI "show interface status" / "show mac address-table").
+#
+#   tplink-switch --address IP --name NAME [--model TEXT] [--mac MAC]
+#                 [--uplink-device NAME --uplink-port PORT]
+#                 [--label PORT=TEXT]... [--skip PORT]... [--user admin] [--key FILE]
+#
+# Needs the OpenSSH client (the BusyBox/dropbear one cannot speak the old key
+# exchange these switches offer):  apk add openssh-client
+# Log in with a key; the switch has to accept it. Prints the `devices` feed.
+set -u
+user=admin; key=/root/.ssh/topologifi_switch; name=; address=; model=; mac=; udev=; uport=
+labels=; skips=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--address) address=$2 ;; --name) name=$2 ;; --model) model=$2 ;; --mac) mac=$2 ;;
+	--uplink-device) udev=$2 ;; --uplink-port) uport=$2 ;; --user) user=$2 ;; --key) key=$2 ;;
+	--label) labels="$labels
+$2" ;;
+	--skip) skips="$skips $2" ;;
+	*) echo "unknown option $1" >&2; exit 2 ;;
+	esac
+	shift 2
+done
+[ -n "$address" ] && [ -n "$name" ] || { echo "--address and --name are required" >&2; exit 2; }
+
+if [ -n "${TPLINK_CAPTURE:-}" ]; then
+	text=$(cat "$TPLINK_CAPTURE")
+else
+	text=$( (sleep 2; echo enable; sleep 1; echo 'terminal length 0'; sleep 1
+		echo 'show interface status'; sleep 2; echo 'show mac address-table'; sleep 3
+		echo exit; sleep 1; echo logout) |
+		ssh -tt -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new \
+			-o KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1 \
+			-o HostKeyAlgorithms=+ssh-rsa,ssh-dss -o PubkeyAcceptedKeyTypes=+ssh-rsa \
+			-o Ciphers=+aes128-cbc,aes256-cbc,3des-cbc "$user@$address" 2>/dev/null | tr -d '\r')
+fi
+
+printf '%s\n' "$text" | awk -v name="$name" -v address="$address" -v model="$model" -v mac="$(echo "$mac" | tr 'A-F' 'a-f')" \
+	-v udev="$udev" -v uport="$uport" -v labels="$labels" -v skips="$skips" '
+function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+BEGIN {
+	n = split(labels, l, "\n")
+	for (i = 1; i <= n; i++) if (index(l[i], "=")) { k = substr(l[i], 1, index(l[i], "=") - 1); lab[k] = substr(l[i], index(l[i], "=") + 1) }
+	n = split(skips, sk, " "); for (i = 1; i <= n; i++) skip[sk[i]] = 1
+}
+{ sub(/^[ \t]+/, "") }
+/^Gi[0-9]+\/[0-9]+\/[0-9]+[ \t]+Link(Up|Down)/ {
+	split($1, p, "/"); port = p[3]; up[port] = ($2 == "LinkUp")
+	speed[port] = ($3 ~ /^[0-9]+M$/) ? $3 + 0 : "null"
+	order[++count] = port; next
+}
+/^[0-9a-fA-F][0-9a-fA-F](:[0-9a-fA-F][0-9a-fA-F]){5}[ \t]+[0-9]+[ \t]/ {
+	m = tolower($1); port = $3
+	if (port ~ /^Gi[0-9]+\/[0-9]+\/[0-9]+$/) { split(port, p, "/"); port = p[3] }
+	if (m != mac) macs[port] = macs[port] (macs[port] == "" ? "" : ",") "\"" m "\""
+	if (!(port in seen)) { seen[port] = 1; extra[++extras] = port }
+}
+END {
+	if (count == 0) { print "no ports parsed; switch unreachable?" > "/dev/stderr"; exit 1 }
+	printf "{\"devices\":[{\"name\":\"%s\",\"kind\":\"switch\",\"address\":\"%s\"", esc(name), esc(address)
+	if (mac != "") printf ",\"mac\":\"%s\"", mac
+	if (model != "") printf ",\"model\":\"%s\"", esc(model)
+	if (udev != "" || uport != "") printf ",\"uplink\":{\"device\":\"%s\",\"port\":\"%s\"}", esc(udev), esc(uport)
+	printf ",\"ports\":["
+	first = 1
+	for (i = 1; i <= count; i++) {
+		port = order[i]
+		if (port in skip) continue
+		if (!up[port] && macs[port] == "") continue
+		printf "%s{\"name\":\"%s\",\"up\":%s,\"speed_mbps\":%s,\"macs\":[%s]}", first ? "" : ",", esc((port in lab) ? lab[port] : port), up[port] ? "true" : "false", speed[port], macs[port]
+		first = 0
+	}
+	print "]}]}"
+}'

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Collector: which containers and VMs run on which Proxmox host.
+#
+#   pve-nests <pve-address> [<pve-address> ...]
+#
+# Asks every Proxmox host over SSH (key /root/.ssh/topologifi_ed25519, the one
+# the AP poll uses) for the MAC addresses of its running guests, finds their IP
+# addresses in the router's neighbour table and prints the `nests` feed.
+# A guest the router has not seen yet is left out until it talks.
+set -u
+KEY=/root/.ssh/topologifi_ed25519
+[ $# -gt 0 ] || { echo "usage: $0 <pve-address>..." >&2; exit 2; }
+
+remote='for id in $(pct list 2>/dev/null | awk "NR>1&&\$2==\"running\"{print \$1}"); do
+  pct config $id | sed -n "s/.*hwaddr=\([0-9A-Fa-f:]*\).*/lxc \1/p"; done
+for id in $(qm list 2>/dev/null | awk "NR>1&&\$3==\"running\"{print \$1}"); do
+  qm config $id | grep -Eo "(virtio|e1000|rtl8139|vmxnet3)=[0-9A-Fa-f:]+" | sed "s/.*=/qemu /"; done'
+
+neigh=$(ip -4 neigh show 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="lladdr") print tolower($(i+1)), $1}')
+
+# Works with the dropbear client of a stock router as well as OpenSSH: only -y and -i.
+list=
+for host in "$@"; do
+	answer=$(timeout 8 ssh -y -i "$KEY" "root@$host" "$remote" 2>/dev/null) || continue
+	list="$list
+$(echo "$answer" | awk -v host="$host" -v neigh="$neigh" '
+		BEGIN { n = split(neigh, l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); ip[f[1]] = f[2] } }
+		NF == 2 { m = tolower($2); if ((m in ip) && ip[m] != host) print host, ip[m], $1 }')"
+done
+printf '%s\n' "$list" | awk 'BEGIN { printf "{\"nests\":[" }
+	NF == 3 { printf "%s{\"parent\":\"%s\",\"child\":\"%s\",\"kind\":\"%s\"}", n++ ? "," : "", $1, $2, $3 }
+	END { print "]}" }'

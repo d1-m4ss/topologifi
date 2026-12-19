@@ -45,6 +45,10 @@ pub struct Snapshot {
     pub vendors: HashMap<[u8; 3], String>,
     /// Names and kinds the owner gave to devices.
     pub aliases: Vec<Alias>,
+    /// Access points and switches that are not the router itself.
+    pub remotes: Vec<Remote>,
+    /// Machines that run inside another machine (a CT/VM, a Docker host).
+    pub nests: Vec<Nest>,
     pub traffic: Option<Traffic>,
     pub provider: Option<String>,
     /// IPv4 address of the router in the LAN.
@@ -177,6 +181,43 @@ pub struct Peer {
     pub address: String,
     pub system: String,
     pub online: bool,
+}
+
+/// A network device that feeds the map from somewhere else on the LAN.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RemoteKind {
+    #[default]
+    AccessPoint,
+    Switch,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Remote {
+    pub name: String,
+    pub kind: RemoteKind,
+    pub mac: Option<Mac>,
+    pub address: Option<IpAddr>,
+    pub model: String,
+    /// Where the device is plugged in, when a collector knows it.
+    pub uplink: Option<(String, String)>,
+    pub ports: Vec<RemotePort>,
+    pub radios: Vec<Radio>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RemotePort {
+    pub name: String,
+    pub up: bool,
+    pub speed_mbps: Option<u32>,
+    pub macs: Vec<Mac>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Nest {
+    pub parent: IpAddr,
+    pub child: IpAddr,
+    /// "ct", "vm" or "docker".
+    pub kind: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

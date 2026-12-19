@@ -1,0 +1,41 @@
+#!/bin/sh
+# Lets this router read an OpenWrt access point's Wi-Fi clients, with no other
+# setup on the AP. Run once per AP, on the router:
+#
+#   /usr/libexec/topologifi/provision-ap <ap-address> [--remove]
+#
+# It needs a way in that already works (root SSH to the AP). It then
+#   1. authorises the router's topologifi key on the AP, and
+#   2. lets unauthenticated ubus read the five read-only objects the page uses
+#      (no key, PSK or password is among them), and restarts rpcd there.
+# Run it again to repair; --remove undoes step 2.
+set -eu
+ap=${1:?usage: provision-ap <ap-address> [--remove]}
+key=/root/.ssh/topologifi_ed25519
+[ -f "$key" ] || { ssh-keygen -q -t ed25519 -N '' -f "$key" 2>/dev/null || dropbearkey -t ed25519 -f "$key" >/dev/null; }
+pub=$( (ssh-keygen -y -f "$key" 2>/dev/null) || dropbearkey -y -f "$key" 2>/dev/null | sed -n 2p)
+acl=/usr/share/rpcd/acl.d/unauthenticated.json
+if [ "${2:-}" = --remove ]; then
+	ssh -y "root@$ap" "rm -f /usr/share/rpcd/acl.d/topologifi-unauth.json; /etc/init.d/rpcd restart"
+	echo "removed on $ap"; exit 0
+fi
+ssh -y "root@$ap" "
+mkdir -p /etc/dropbear
+grep -qF '${pub}' /etc/dropbear/authorized_keys 2>/dev/null || echo '${pub}' >> /etc/dropbear/authorized_keys
+chmod 600 /etc/dropbear/authorized_keys
+cat > /usr/share/rpcd/acl.d/topologifi-unauth.json <<'JSON'
+{
+  \"unauthenticated\": {
+    \"description\": \"topologifi: read-only Wi-Fi status\",
+    \"read\": { \"ubus\": {
+      \"hostapd.*\": [ \"get_clients\" ],
+      \"iwinfo\": [ \"devices\", \"info\" ],
+      \"system\": [ \"board\" ],
+      \"network.device\": [ \"status\" ]
+    } }
+  }
+}
+JSON
+/etc/init.d/rpcd restart
+"
+echo "provisioned $ap"

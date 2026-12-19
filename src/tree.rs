@@ -3,9 +3,11 @@
 
 use crate::classify::guess_icon;
 use crate::layout::ROWS;
-use crate::model::{format_mac, Alias, Interface, Link, Lldp, Mac, Radio, Snapshot, Station, Tunnel};
-use crate::pictures;
+use crate::model::{
+    format_mac, Alias, Interface, Link, Lldp, Mac, Radio, Remote, RemoteKind, Snapshot, Station, Tunnel,
+};
 use crate::net::{self, Sides};
+use crate::pictures;
 use crate::traffic::{rate_name, Rate};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
@@ -176,6 +178,7 @@ pub struct Socket {
     pub wan: bool,
 }
 
+#[derive(Clone)]
 struct Client<'a> {
     mac: Mac,
     name: Option<String>,
@@ -235,8 +238,13 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
     // The router itself, and hosts seen on the upstream side (a WAN VLAN of the
     // LAN bridge shares its forwarding table).
     let mut own: HashSet<Mac> = s.links.iter().filter_map(|l| l.mac).collect();
-    for i in s.interfaces.iter().filter(|i| net::upstream(i)) {
-        own.extend(s.neighbours.iter().filter(|n| n.device == i.device).map(|n| n.mac));
+    let mut remote: HashSet<Mac> = HashSet::new();
+    for device in &s.remotes {
+        if let Some(mac) = device.mac {
+            own.insert(mac);
+        }
+        remote.extend(device.radios.iter().flat_map(|r| r.stations.iter().map(|st| st.mac)));
+        remote.extend(device.ports.iter().flat_map(|p| p.macs.iter().copied()));
     }
     let mut found: BTreeMap<Mac, Client> = BTreeMap::new();
     fn entry<'m, 'a>(map: &'m mut BTreeMap<Mac, Client<'a>>, mac: Mac) -> &'m mut Client<'a> {
@@ -266,9 +274,34 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
             }
         }
     }
+    // Access points and switches elsewhere report their own clients.
+    for device in &s.remotes {
+        for radio in &device.radios {
+            for station in &radio.stations {
+                if usable(&station.mac) && !own.contains(&station.mac) {
+                    let c = entry(&mut found, station.mac);
+                    c.radio = Some((radio, station));
+                    c.port = Some(format!("remote:{}:{}", device.name, radio.ifname));
+                    c.online = true;
+                }
+            }
+        }
+        for port in &device.ports {
+            for mac in &port.macs {
+                if usable(mac) && !own.contains(mac) {
+                    let c = entry(&mut found, *mac);
+                    c.online = true;
+                    if c.radio.is_none() && c.port.is_none() {
+                        c.port = Some(format!("remote:{}:{}", device.name, port.name));
+                    }
+                }
+            }
+        }
+    }
     for e in &s.fdb {
         if usable(&e.mac)
             && !own.contains(&e.mac)
+            && !remote.contains(&e.mac)
             && lan.contains(e.bridge.as_str())
             && !sides.wan_ports.contains(e.port.as_str())
         {
@@ -307,6 +340,9 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
         for mac in host.macs.iter().filter(|m| usable(m) && !own.contains(*m)) {
             let c = entry(&mut found, *mac);
             c.known = true;
+            if host.address.is_some_and(|a| s.neighbours.iter().any(|n| n.address == a)) {
+                c.online = true;
+            }
             if !host.name.is_empty() {
                 c.name = Some(host.name.clone());
             }
@@ -332,12 +368,8 @@ fn clients<'a>(s: &'a Snapshot, sides: &Sides) -> BTreeMap<Mac, Client<'a>> {
         let first = preferred.get(&c.mac).copied();
         // An offline host is shown with the address it would get.
         if let Some(a) = first {
-            if let Some(i) = c.addresses.iter().position(|x| *x == a) {
-                c.addresses.remove(i);
-                c.addresses.insert(0, a);
-            } else if c.addresses.is_empty() {
-                c.addresses.push(a);
-            }
+            c.addresses.retain(|x| *x != a);
+            c.addresses.insert(0, a);
         }
     }
     found
@@ -544,9 +576,8 @@ fn own_pictures(node: &mut Node, files: &[String]) {
         files
             .iter()
             .find(|f| {
-                f.rsplit_once('.').is_some_and(|(stem, kind)| {
-                    stem == key && matches!(kind, "png" | "webp" | "jpg" | "svg")
-                })
+                f.rsplit_once('.')
+                    .is_some_and(|(stem, kind)| stem == key && matches!(kind, "png" | "webp" | "jpg" | "svg"))
             })
             .cloned()
     });
@@ -756,6 +787,238 @@ fn lldp_node(port: &str, neighbour: &Lldp, kids: Vec<Node>) -> Node {
     node
 }
 
+enum RemoteParent {
+    Local(String),
+    Remote(String, String),
+    Root,
+}
+
+/// Where a remote device hangs: another remote's port, a local port, or nothing
+/// we can see (then it stands beside the router).
+fn remote_parent(index: usize, s: &Snapshot) -> RemoteParent {
+    let remote = &s.remotes[index];
+    if let Some(mac) = remote.mac {
+        for (other_index, other) in s.remotes.iter().enumerate() {
+            if other_index == index {
+                continue;
+            }
+            if let Some(port) = other.ports.iter().find(|p| p.macs.contains(&mac)) {
+                return RemoteParent::Remote(other.name.clone(), port.name.clone());
+            }
+        }
+    }
+    if let Some((parent, port)) = &remote.uplink {
+        if parent.is_empty() {
+            return RemoteParent::Local(port.clone());
+        }
+        return RemoteParent::Remote(parent.clone(), port.clone());
+    }
+    if let Some(mac) = remote.mac {
+        if let Some(entry) = s.fdb.iter().find(|e| e.mac == mac) {
+            return RemoteParent::Local(entry.port.clone());
+        }
+    }
+    RemoteParent::Root
+}
+
+fn remote_id(remote: &Remote, index: usize) -> String {
+    let slug = slug(&remote.name);
+    if slug.is_empty() {
+        format!("rem-{index}")
+    } else {
+        format!("rem-{slug}")
+    }
+}
+
+fn remote_clients<'a>(
+    remote: &Remote,
+    port: &str,
+    all: &'a BTreeMap<Mac, Client<'a>>,
+    o: &Options,
+    placed: &mut HashSet<Mac>,
+    speed: Option<u32>,
+) -> Vec<Node> {
+    let key = format!("remote:{}:{}", remote.name, port);
+    let mut found: Vec<Node> = all
+        .values()
+        .filter(|c| c.online && c.port.as_deref() == Some(key.as_str()) && placed.insert(c.mac))
+        .map(|c| client_node(c, o, speed))
+        .collect();
+    found.sort_by_cached_key(|n| n.label.to_lowercase());
+    found
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remote_port(
+    port: &crate::model::RemotePort,
+    remote: &Remote,
+    index: usize,
+    s: &Snapshot,
+    all: &BTreeMap<Mac, Client>,
+    o: &Options,
+    children: &HashMap<String, Vec<usize>>,
+    placed: &mut HashSet<Mac>,
+    seen: &mut HashSet<usize>,
+) -> Option<Node> {
+    let child_remotes = children.get(&remote.name).map_or(&[][..], Vec::as_slice);
+    let attached: Vec<usize> = child_remotes
+        .iter()
+        .copied()
+        .filter(|&i| matches!(remote_parent(i, s), RemoteParent::Remote(ref p, ref q) if p == &remote.name && q == &port.name))
+        .collect();
+    let kids = remote_clients(remote, &port.name, all, o, placed, port.speed_mbps);
+    if kids.is_empty() && attached.is_empty() && !port.up && !o.infra {
+        return None;
+    }
+    let mut child = Node::new(
+        format!("{}-p-{}", remote_id(remote, index), slug(&port.name)),
+        if port.up { Icon::Port } else { Icon::Switch },
+        port.name.clone(),
+    );
+    child.dimmed = !port.up;
+    child.sub.push(match (port.up, port.speed_mbps) {
+        (false, _) => "no link".into(),
+        (true, Some(speed)) => speed_name(speed),
+        (true, None) => "up".into(),
+    });
+    child.children = kids;
+    for &i in &attached {
+        if seen.insert(i) {
+            child.children.push(remote_node(i, s, all, o, children, placed, seen));
+        }
+    }
+    if child.children.len() > ROWS && child.children.iter().all(|c| c.children.is_empty()) {
+        child.grid = true;
+    }
+    Some(child)
+}
+
+/// Ports the collector knows plus ports that only a child's uplink names
+/// (for example the Netgear's LAG towards the TP-Link).
+fn remote_ports(
+    remote: &Remote,
+    _index: usize,
+    s: &Snapshot,
+    children: &HashMap<String, Vec<usize>>,
+) -> Vec<crate::model::RemotePort> {
+    let mut ports = remote.ports.clone();
+    for &child in children.get(&remote.name).map_or(&[][..], Vec::as_slice) {
+        if let RemoteParent::Remote(ref parent, ref port) = remote_parent(child, s) {
+            if parent == &remote.name && !ports.iter().any(|p| &p.name == port) {
+                ports.push(crate::model::RemotePort {
+                    name: port.clone(),
+                    up: true,
+                    speed_mbps: None,
+                    macs: Vec::new(),
+                });
+            }
+        }
+    }
+    ports
+}
+
+fn remote_node(
+    index: usize,
+    s: &Snapshot,
+    all: &BTreeMap<Mac, Client>,
+    o: &Options,
+    children: &HashMap<String, Vec<usize>>,
+    placed: &mut HashSet<Mac>,
+    seen: &mut HashSet<usize>,
+) -> Node {
+    let remote = &s.remotes[index];
+    seen.insert(index);
+    let (icon, kind) = match remote.kind {
+        RemoteKind::AccessPoint => (Icon::AccessPoint, "access point"),
+        RemoteKind::Switch => (Icon::Switch, "switch"),
+    };
+    let label = if remote.name.is_empty() { kind } else { &remote.name };
+    let mut node = Node::new(remote_id(remote, index), icon, label);
+    if let Some(address) = remote.address {
+        node.sub.push(address.to_string());
+    } else if !remote.model.is_empty() {
+        node.sub.push(remote.model.clone());
+    }
+    let mut tip = vec![label.to_string(), kind.to_string()];
+    if !remote.model.is_empty() {
+        tip.push(remote.model.clone());
+    }
+    if let Some(mac) = remote.mac {
+        tip.push(format_mac(&mac));
+    }
+    node.tooltip = tip.join("\n");
+
+    match remote.kind {
+        RemoteKind::AccessPoint => {
+            for radio in &remote.radios {
+                let mut child = Node::new(
+                    format!("{}-r-{}", remote_id(remote, index), slug(&radio.ifname)),
+                    Icon::Wifi,
+                    band(radio.frequency_mhz),
+                );
+                if let Some(ch) = channel(radio.frequency_mhz).filter(|_| o.channel) {
+                    child.sub.push(format!("Ch. {ch}"));
+                }
+                if o.ssid
+                    || remote.radios.iter().filter(|r| band(r.frequency_mhz) == band(radio.frequency_mhz)).count() > 1
+                {
+                    child.sub.push(radio.ssid.clone());
+                }
+                child.tooltip = format!("{}\n{}", radio.ssid, radio.ifname);
+                child.children = remote_clients(remote, &radio.ifname, all, o, placed, None);
+                if child.children.len() > ROWS {
+                    child.grid = true;
+                }
+                node.children.push(child);
+            }
+            let ports = remote_ports(remote, index, s, children);
+            for port in &ports {
+                if let Some(child) = remote_port(port, remote, index, s, all, o, children, placed, seen) {
+                    node.children.push(child);
+                }
+            }
+        }
+        RemoteKind::Switch => {
+            let ports = remote_ports(remote, index, s, children);
+            for port in &ports {
+                if let Some(child) = remote_port(port, remote, index, s, all, o, children, placed, seen) {
+                    node.children.push(child);
+                }
+            }
+        }
+    }
+    node
+}
+
+/// Put a CT/VM/container under the machine that runs it.
+fn attach_nests(
+    router: &mut Node,
+    nested: &BTreeMap<Mac, Client>,
+    by_address: &HashMap<IpAddr, Mac>,
+    s: &Snapshot,
+    o: &Options,
+) {
+    for nest in &s.nests {
+        let (Some(parent_mac), Some(child_mac)) = (by_address.get(&nest.parent), by_address.get(&nest.child)) else {
+            continue;
+        };
+        let Some(child) = nested.get(child_mac) else {
+            continue;
+        };
+        let parent_id = format!("c-{}", format_mac(parent_mac).replace(':', ""));
+        let Some(parent) = find_mut(router, &parent_id) else {
+            continue;
+        };
+        let mut node = client_node(child, o, None);
+        node.icon = match nest.kind.as_str() {
+            "ct" | "docker" => Icon::Containers,
+            "vm" => Icon::Server,
+            _ => node.icon,
+        };
+        parent.children.push(node);
+    }
+}
+
 /// A stable stand-in for the MAC address of an unnamed switch or access point
 /// behind `port`, so that its name and picture are kept like a device's.
 pub fn switch_mac(port: &str) -> Mac {
@@ -816,7 +1079,8 @@ fn tunnel_node(t: &Tunnel, o: &Options, aliases: &[Alias]) -> Node {
     let mut before: HashMap<&str, usize> = HashMap::new();
     for peer in &t.peers {
         let nth = before.entry(peer.name.as_str()).or_default();
-        let (id, alias) = (peer_id(&t.name, &peer.name, *nth), aliases.iter().find(|a| a.mac == peer_mac(&t.name, &peer.name, *nth)));
+        let (id, alias) =
+            (peer_id(&t.name, &peer.name, *nth), aliases.iter().find(|a| a.mac == peer_mac(&t.name, &peer.name, *nth)));
         *nth += 1;
         if !(peer.online || o.offline) {
             continue;
@@ -866,9 +1130,24 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
     // them is online the others are noise; offline ones collapse into one.
     let online_names: HashSet<String> = all.values().filter(|c| c.online).filter_map(|c| c.name.clone()).collect();
     let mut seen = HashSet::new();
-    all.retain(|_, c| {
-        c.online || c.name.as_ref().is_none_or(|n| !online_names.contains(n) && seen.insert(n.clone()))
-    });
+    all.retain(|_, c| c.online || c.name.as_ref().is_none_or(|n| !online_names.contains(n) && seen.insert(n.clone())));
+
+    // A guest is drawn inside its host, not as another machine on the wire.
+    let mut by_address: HashMap<IpAddr, Mac> = HashMap::new();
+    for c in all.values() {
+        for address in &c.addresses {
+            by_address.insert(*address, c.mac);
+        }
+    }
+    let mut nested: BTreeMap<Mac, Client> = BTreeMap::new();
+    for nest in &s.nests {
+        let Some(mac) = by_address.get(&nest.child).copied() else {
+            continue;
+        };
+        if let Some(client) = all.remove(&mac) {
+            nested.insert(mac, client);
+        }
+    }
 
     let online = all.values().filter(|c| c.online).count();
     let offline = all.len() - online;
@@ -895,6 +1174,19 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
 
     let sorted_by_name = |list: &mut Vec<Node>| list.sort_by_cached_key(|n| n.label.to_lowercase());
 
+    // Where every remote device hangs, so a switch port can show the next switch.
+    let mut remote_children: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut local_remotes: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut remote_roots: Vec<usize> = Vec::new();
+    for index in 0..s.remotes.len() {
+        match remote_parent(index, s) {
+            RemoteParent::Local(port) => local_remotes.entry(port).or_default().push(index),
+            RemoteParent::Remote(device, _) => remote_children.entry(device).or_default().push(index),
+            RemoteParent::Root => remote_roots.push(index),
+        }
+    }
+    let mut seen_remotes: HashSet<usize> = HashSet::new();
+
     // Wired ports of the LAN bridges, and routed LAN devices.
     let wireless = |name: &str| {
         let access_point = name.split_once(".sta").map_or(name, |(ap, _)| ap);
@@ -911,6 +1203,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         .collect();
     ports.sort_by(|a, b| a.name.cmp(&b.name));
     for port in ports {
+        let here = local_remotes.get(&port.name).map_or(&[][..], Vec::as_slice);
         let mut kids: Vec<Node> = Vec::new();
         for c in all.values() {
             if c.online && c.radio.is_none() && c.port.as_deref() == Some(&port.name) && placed.insert(c.mac) {
@@ -920,7 +1213,7 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         }
         let announced = s.lldp.iter().find(|n| n.device == port.name);
         // A veth, tunnel or mesh link is not a socket: shown only when something is behind it.
-        if kids.is_empty() && announced.is_none() && !o.idle && (!port.up || !port.physical) {
+        if kids.is_empty() && announced.is_none() && here.is_empty() && !o.idle && (!port.up || !port.physical) {
             continue;
         }
         sorted_by_name(&mut kids);
@@ -934,30 +1227,61 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
             _ => "no link".into(),
         });
         // The device offers gigabit and got less: suspect the cable.
-        if let Some(peer) = port.peer_mbps.filter(|&p| port.up && p >= 1000 && port.speed_mbps.is_some_and(|s| s <= 100)) {
+        if let Some(peer) =
+            port.peer_mbps.filter(|&p| port.up && p >= 1000 && port.speed_mbps.is_some_and(|s| s <= 100))
+        {
             node.warn = Some(format!("device can do {}", speed_name(peer)));
         }
         // Several MACs behind one socket: there is a switch or an AP we cannot see.
-        let sw_mac = switch_mac(&port.name);
-        let sw_alias = s
-            .aliases
-            .iter()
-            .find(|a| a.mac == sw_mac && (!a.name.is_empty() || pictures::by_name(&a.icon).is_some()));
-        if let Some(neighbour) = announced {
-            // Its own address is the switch itself, not a device behind it.
-            if let Some(mac) = neighbour.mac {
-                let own = format!("c-{}", format_mac(&mac).replace(':', ""));
-                kids.retain(|k| k.id != own);
+        if here.is_empty() {
+            let sw_mac = switch_mac(&port.name);
+            let sw_alias = s
+                .aliases
+                .iter()
+                .find(|a| a.mac == sw_mac && (!a.name.is_empty() || pictures::by_name(&a.icon).is_some()));
+            if let Some(neighbour) = announced {
+                // Its own address is the switch itself, not a device behind it.
+                if let Some(mac) = neighbour.mac {
+                    let own = format!("c-{}", format_mac(&mac).replace(':', ""));
+                    kids.retain(|k| k.id != own);
+                }
+                let mut sw = lldp_node(&port.name, neighbour, kids);
+                sw.dimmed = !port.up;
+                node.children.push(sw);
+            } else if kids.len() > 1 || (sw_alias.is_some() && (!kids.is_empty() || port.up)) {
+                let mut sw = switch_node(&port.name, sw_mac, sw_alias, kids);
+                sw.dimmed = !port.up;
+                node.children.push(sw);
+            } else {
+                node.children = kids;
             }
-            let mut sw = lldp_node(&port.name, neighbour, kids);
-            sw.dimmed = !port.up;
-            node.children.push(sw);
-        } else if kids.len() > 1 || (sw_alias.is_some() && (!kids.is_empty() || port.up)) {
-            let mut sw = switch_node(&port.name, sw_mac, sw_alias, kids);
-            sw.dimmed = !port.up;
-            node.children.push(sw);
         } else {
-            node.children = kids;
+            // The devices behind this port know themselves.
+            let mut remote_nodes = Vec::new();
+            for &index in here {
+                if seen_remotes.insert(index) {
+                    remote_nodes.push(remote_node(index, s, &all, o, &remote_children, &mut placed, &mut seen_remotes));
+                }
+            }
+            // The real switch has no port table for these clients: keep them,
+            // but do not invent a second "Switch".
+            if !kids.is_empty() {
+                if let Some(switch) = remote_nodes.iter_mut().find(|n| n.icon == Icon::Switch) {
+                    let mut unknown = Node::new(format!("unmapped-{}", port.name), Icon::Device, "ports unknown");
+                    unknown.sub.push(plural(kids.len(), "wired device"));
+                    unknown.children = std::mem::take(&mut kids);
+                    switch.children.push(unknown);
+                }
+            }
+            if kids.len() > 1 {
+                let mut switch = Node::new(format!("sw-{}", port.name), Icon::Switch, "Switch");
+                switch.sub.push(format!("{} devices", kids.len()));
+                switch.children = kids;
+                node.children.push(switch);
+            } else {
+                node.children = kids;
+            }
+            node.children.extend(remote_nodes);
         }
         router.children.push(node);
     }
@@ -1022,16 +1346,20 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         router.children.push(node);
     }
 
+    // Remote devices whose uplink none of the collected tables could name.
+    for index in remote_roots {
+        if seen_remotes.insert(index) {
+            router.children.push(remote_node(index, s, &all, o, &remote_children, &mut placed, &mut seen_remotes));
+        }
+    }
+
     if o.vpn {
         router.children.extend(s.tunnels.iter().filter(|t| !t.peers.is_empty()).map(|t| tunnel_node(t, o, &s.aliases)));
     }
 
     // Online, but the bridge no longer remembers the port.
-    let mut loose: Vec<Node> = all
-        .values()
-        .filter(|c| c.online && !placed.contains(&c.mac))
-        .map(|c| client_node(c, o, None))
-        .collect();
+    let mut loose: Vec<Node> =
+        all.values().filter(|c| c.online && !placed.contains(&c.mac)).map(|c| client_node(c, o, None)).collect();
     if !loose.is_empty() {
         sorted_by_name(&mut loose);
         let mut node = Node::new("loose", Icon::Device, "Unknown port");
@@ -1052,15 +1380,18 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
         }
     }
 
+    attach_nests(&mut router, &nested, &by_address, s, o);
     attach(&mut router);
 
     // A virtual link reports a made-up speed (veth says 10 GbE).
-    let wan_speed = up.port.as_ref().and_then(|p| s.links.iter().find(|l| &l.name == p && l.physical)).and_then(|l| l.speed_mbps);
+    let wan_speed =
+        up.port.as_ref().and_then(|p| s.links.iter().find(|l| &l.name == p && l.physical)).and_then(|l| l.speed_mbps);
     if let Some(speed) = wan_speed {
         router.side = speed_name(speed);
     }
 
-    let mut internet = Node::new("internet", Icon::Internet, s.provider.as_deref().filter(|_| o.provider).unwrap_or("Internet"));
+    let mut internet =
+        Node::new("internet", Icon::Internet, s.provider.as_deref().filter(|_| o.provider).unwrap_or("Internet"));
     internet.dimmed = !up.online;
     // The main provider stands level with the router, also while a backup does
     // its work or nothing does.
@@ -1116,9 +1447,8 @@ pub fn build(s: &Snapshot, o: &Options) -> Tree {
     wrap(&mut internet);
     fold(&mut internet, o);
 
-    let standby = |name: &str| {
-        s.interfaces.iter().any(|i| net::upstream(i) && i.device.split('.').next() == Some(name))
-    };
+    let standby =
+        |name: &str| s.interfaces.iter().any(|i| net::upstream(i) && i.device.split('.').next() == Some(name));
     let mut sockets: Vec<Socket> = s
         .links
         .iter()

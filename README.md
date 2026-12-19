@@ -210,6 +210,14 @@ Put a file (png, webp, jpg or svg) into `/www/luci-static/resources/topologifi/d
 
 Devices sharing one static name (phones with random MAC addresses) are drawn once.
 
+### Access points, switches and Proxmox hosts
+
+topologifi can draw what hangs behind other OpenWrt access points (Wi-Fi clients
+under their AP), switch ports and the machine that runs each container or VM.
+One helper on the router prepares an AP, and background *collectors* configured in
+`/etc/config/topologifi_collect` feed in switches and hypervisors. See
+[docs/SETUP.md](docs/SETUP.md) and [docs/topologifi.8.md](docs/topologifi.8.md).
+
 ## 🔒 Privacy and security
 
 - Nothing leaves the router, with one exception you have to tick: **Provider name** asks Team Cymru (and Cloudflare if the router has no public IPv4)

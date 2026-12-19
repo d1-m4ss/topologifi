@@ -1,5 +1,7 @@
 //! An invented home network, for screenshots: prints the answer of `render` for
 //! the given view, e.g. `cargo run --example demo -- signal,traffic,vpn`.
+//! With `multi` as a second word it also has a switch and a second access point
+//! behind the router: `cargo run --example demo -- signal multi`.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -18,9 +20,45 @@ fn mac(n: u8) -> Mac {
 /// number, name, address, wired port or radio, signal, bits per second down and up
 type Device = (u8, &'static str, &'static str, &'static str, Option<i8>, u64, u64);
 
+/// A switch on the router's `lan2` socket and an access point behind it.
+fn remotes() -> Vec<Remote> {
+    let port = |name: &str, speed: u32, macs: Vec<Mac>| RemotePort { name: name.into(), up: true, speed_mbps: Some(speed), macs };
+    vec![
+        Remote {
+            name: "switch-office".into(),
+            kind: RemoteKind::Switch,
+            mac: Some(mac(40)),
+            address: Some(ip("192.168.1.3")),
+            model: "Example 8-port switch".into(),
+            uplink: Some((String::new(), "lan2".into())),
+            ports: vec![port("1", 1000, vec![mac(2)]), port("2", 1000, vec![mac(41)]), port("3", 100, vec![mac(3)])],
+            radios: Vec::new(),
+        },
+        Remote {
+            name: "ap-garden".into(),
+            kind: RemoteKind::AccessPoint,
+            mac: Some(mac(41)),
+            address: Some(ip("192.168.1.4")),
+            model: "Example Wi-Fi 6 AP".into(),
+            uplink: None,
+            ports: Vec::new(),
+            radios: vec![Radio {
+                ifname: "phy0-ap0".into(),
+                ssid: "garden".into(),
+                frequency_mhz: 2437,
+                stations: vec![
+                    Station { mac: mac(5), signal_dbm: Some(-58), tx_rate: Some(1440), via: None },
+                    Station { mac: mac(6), signal_dbm: Some(-71), tx_rate: Some(720), via: None },
+                ],
+            }],
+        },
+    ]
+}
+
 fn main() {
     let show = std::env::args().nth(1).unwrap_or_default();
     let options = rpc::options(&format!("{{\"show\":\"{show}\"}}"));
+    let multi = std::env::args().nth(2).as_deref() == Some("multi");
 
     let link = |name: &str, n: u8, master: Option<&str>, up: bool, speed: Option<u32>| Link {
         name: name.into(),
@@ -122,6 +160,7 @@ fn main() {
         lan_address: Some(ip("192.168.1.1")),
         // What the owner saved on this machine, so the page can be tried with names and pictures.
         aliases: topologifi::alias::read(),
+        remotes: if multi { remotes() } else { Vec::new() },
         ..Snapshot::default()
     };
     println!("{}", rpc::answer(&render(&snapshot, &options)));

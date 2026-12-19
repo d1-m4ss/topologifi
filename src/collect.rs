@@ -498,6 +498,8 @@ pub fn snapshot(o: &Options) -> io::Result<Snapshot> {
         links: by_index.into_values().collect(),
         ..Snapshot::default()
     };
+    s.remotes = crate::remote::collect(&s);
+    s.nests = crate::remote::nests();
     s.vendors = sources::vendors(&unnamed(&s));
     if o.vpn {
         s.tunnels = sources::wireguard(&network);

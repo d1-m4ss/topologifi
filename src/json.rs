@@ -1,7 +1,7 @@
 //! A small JSON reader: enough for rpcd arguments and the status answers of
 //! tailscaled and dockerd.
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Null,
     Bool(bool),

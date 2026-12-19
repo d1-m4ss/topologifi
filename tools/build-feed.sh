@@ -41,7 +41,7 @@ trap 'rm -rf "$work"' EXIT
 # The files of the package, for the binary of one family, in $work/<family>/root.
 stage() {
 	root=$work/$1/root
-	mkdir -p "$root/www/luci-static/resources/topologifi/devices" "$root/usr/libexec/rpcd" "$root/usr/share/licenses/luci-app-topologifi"
+	mkdir -p "$root/www/luci-static/resources/topologifi/devices" "$root/usr/libexec/rpcd" "$root/usr/libexec/topologifi/collectors" "$root/usr/share/licenses/luci-app-topologifi"
 	cp -r "$src/root/." "$root/"
 	cp -r "$src/htdocs/." "$root/www/"
 	cp "$src/LICENSE" "$src/NOTICE" "$root/usr/share/licenses/luci-app-topologifi/"
@@ -50,6 +50,7 @@ stage() {
 	find "$root" -type d -exec chmod 755 {} +
 	find "$root" -type f -exec chmod 644 {} +
 	chmod 755 "$root/usr/libexec/rpcd/topologifi"
+	chmod 755 "$root/etc/init.d/topologifi" "$root/usr/libexec/topologifi/provision-ap" "$root"/usr/libexec/topologifi/collectors/*
 	chown -R 0:0 "$root"
 }
 
