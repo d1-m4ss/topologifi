@@ -4,9 +4,12 @@
 //! Host names are chosen by whoever joins the network, so every string goes
 //! through [`escape`].
 
-use crate::layout::{link_rows, tall, Layout, Placed, COLUMN, STRAIGHT};
+use crate::flow::{self, Moving};
+use crate::layout::{link_rows, tall, Layout, Placed, BESIDE, COLUMN, STRAIGHT};
 use crate::pictures;
+use crate::traffic::Rate;
 use crate::tree::{speed_name, Icon, Node, Socket};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -83,7 +86,7 @@ pub fn text_rows(node: &Node) -> u32 {
 #[derive(Clone, Copy)]
 struct Frame {
     down: bool,
-    /// No moving dashes.
+    /// Nothing moves.
     still: bool,
 }
 
@@ -201,21 +204,9 @@ impl Branch {
     }
 }
 
-/// Dashes towards whatever is using the internet right now. They move, unless
-/// the screen was asked for less motion (a theme's CSS cannot stop this kind of
-/// animation, so the picture is drawn without it); the dashes then show only
-/// where the traffic goes.
-fn flow(out: &mut String, f: Frame, d: &str) {
-    let motion = if f.still {
-        ""
-    } else {
-        "<animate attributeName=\"stroke-dashoffset\" from=\"0\" to=\"-16\" dur=\".7s\" repeatCount=\"indefinite\"/>"
-    };
-    let _ = write!(out, "<path class=\"tp-glow\" d=\"{d}\"/><path class=\"tp-flow\" d=\"{d}\">{motion}</path>");
-}
-
-fn busy(p: &Placed) -> bool {
-    p.node.rate.is_some_and(|(down, up)| down + up >= 1_000)
+/// Down and up, for a node that is using the internet right now.
+fn busy(p: &Placed) -> Option<Rate> {
+    p.node.rate.filter(|(down, up)| down + up >= 1_000)
 }
 
 /// What is known about a connection, written along it. With several providers
@@ -230,7 +221,7 @@ fn link_text(out: &mut String, branch: &Branch, parent: &Placed, c: &Placed) {
             let _ = write!(
                 out,
                 "<text class=\"tp-link\" style=\"text-anchor:start\" x=\"{}\" y=\"{}\">{}</text>",
-                c.x + 8,
+                c.x + BESIDE,
                 f.column(c) + STRAIGHT + 16 * row as u32,
                 escape(text)
             );
@@ -243,8 +234,8 @@ fn link_text(out: &mut String, branch: &Branch, parent: &Placed, c: &Placed) {
     let middle = active.map_or(branch.middle, |f| f.y + ICON / 2);
     let below = [c.node.side.as_str()].into_iter().filter(|s| !s.is_empty()).chain(c.node.link.lines().skip(1));
     let above = c.node.link.lines().next();
-    let rows = above.map(|text| (text, middle - 9));
-    for (text, y) in rows.into_iter().chain(below.zip((0..).map(|i| middle + 18 + i * LINE))) {
+    let rows = above.map(|text| (text, middle - 13));
+    for (text, y) in rows.into_iter().chain(below.zip((0..).map(|i| middle + 21 + i * LINE))) {
         let _ = write!(out, "<text class=\"tp-link\" x=\"{x}\" y=\"{y}\">{}</text>", escape(text));
     }
 }
@@ -268,8 +259,10 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
         }
         f.push_along(&mut d, f.entry(c));
         let _ = write!(out, "<path class=\"tp-line\" d=\"{d}\"/>");
-        if parent.node.spare && busy(c) {
-            flow(out, f, &d);
+        if parent.node.spare {
+            if let Some(rate) = busy(c) {
+                flow::draw(out, vec![(d, rate)], f.still);
+            }
         }
     }
 }
@@ -277,7 +270,7 @@ fn feeds(out: &mut String, f: Frame, parent: &Placed, c: &Placed) {
 /// To the right, like the grid going down turned on its side: a curve to a rail beside
 /// the first column, a bus above the first row, a spine down the left of every farther
 /// column, and a tick from its spine into every picture. Nothing turns at a right angle.
-fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
+fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Moving) {
     let first = &p.children[0];
     let rail = first.x - COLUMN / 2;
     let mut to_rail = String::with_capacity(32);
@@ -286,11 +279,21 @@ fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Stri
     let farther: BTreeSet<u32> = p.children.iter().map(|c| c.x).filter(|&x| x != first.x).collect();
     let spine = |c: &Placed| if c.x == first.x { rail } else { spine_x(c) };
     let middle = |c: &Placed| c.y + ICON / 2;
+    // A tick leaves the spine on the side the traffic comes from: from below for the
+    // pictures of the first column above the parent, straight for the one level with it.
+    let off = |c: &Placed| match middle(c).cmp(&branch.middle) {
+        Ordering::Less if c.x == first.x => middle(c) + CORNER,
+        Ordering::Equal if c.x == first.x => middle(c),
+        _ => middle(c) - CORNER,
+    };
     // Off the spine and on into the picture.
     let push_tick = |out: &mut String, c: &Placed| {
         let s = spine(c);
         let m = middle(c);
-        let _ = write!(out, "Q{s} {m} {} {m}H{}", s + CORNER, branch.frame.entry(c));
+        if off(c) != m {
+            let _ = write!(out, "Q{s} {m} {} {m}", s + CORNER);
+        }
+        let _ = write!(out, "H{}", branch.frame.entry(c));
     };
     // The lowest tick of a column ends its spine.
     let end = |x: u32| p.children.iter().filter(|c| c.x == x).map(|c| middle(c) - CORNER).max().unwrap_or(bus);
@@ -308,20 +311,20 @@ fn grid_right(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Stri
         let _ = write!(d, "M{} {bus}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, end(x));
     }
     for c in &p.children {
-        let _ = write!(d, "M{} {}", spine(c), middle(c) - CORNER);
+        let _ = write!(d, "M{} {}", spine(c), off(c));
         push_tick(d, c);
-        if busy(c) {
+        if let Some(rate) = busy(c) {
             let mut path = String::with_capacity(96);
             branch.push_trunk(&mut path);
             path.push_str(&to_rail);
             if c.x == first.x {
-                let _ = write!(path, "V{}", middle(c) - CORNER);
+                let _ = write!(path, "V{}", off(c));
             } else {
                 let s = spine_x(c);
                 let _ = write!(path, "{to_bus}H{}Q{s} {bus} {s} {}V{}", s - CORNER, bus + CORNER, middle(c) - CORNER);
             }
             push_tick(&mut path, c);
-            moving.push(path);
+            moving.push((path, rate));
         }
     }
 }
@@ -333,7 +336,7 @@ fn spine_x(c: &Placed) -> u32 {
 
 /// Downwards: a curve from the button to the top of a spine down the left of
 /// each column, and a tick from it to every picture. Nothing turns at a right angle.
-fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<String>) {
+fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Moving) {
     let top = p.children[0].y - GRID_TOP;
     let columns: BTreeSet<u32> = p.children.iter().map(spine_x).collect();
     for s in &columns {
@@ -353,12 +356,12 @@ fn grid_down(branch: &Branch, p: &Placed, d: &mut String, moving: &mut Vec<Strin
             let mid = c.y + ICON / 2;
             let _ = write!(d, "M{s} {}Q{s} {mid} {} {mid}H{}", mid - CORNER, s + CORNER, c.x - ICON / 2 - 6);
         }
-        for c in column.iter().filter(|c| busy(c)) {
+        for (c, rate) in column.iter().filter_map(|c| Some((c, busy(c)?))) {
             let mut path = String::with_capacity(80);
             branch.push_trunk(&mut path);
             path.push_str(&way);
             push_down_to(&mut path, c);
-            moving.push(path);
+            moving.push((path, rate));
         }
     }
 }
@@ -381,19 +384,17 @@ fn lines(out: &mut String, f: Frame, p: &Placed) {
                 let mark = d.len();
                 branch.push_curve(&mut d, f.column(c), f.middle(c));
                 f.push_along(&mut d, f.entry(c));
-                if busy(c) && !p.node.spare {
+                if let Some(rate) = busy(c).filter(|_| !p.node.spare) {
                     let mut path = String::with_capacity(64);
                     branch.push_trunk(&mut path);
                     path.push_str(&d[mark..]);
-                    moving.push(path);
+                    moving.push((path, rate));
                 }
             }
         }
         let class = if p.node.spare { "tp-line tp-spare" } else { "tp-line" };
         let _ = write!(out, "<path class=\"{class}\" d=\"{d}\"/>");
-        for d in &moving {
-            flow(out, f, d);
-        }
+        flow::draw(out, moving, f.still);
         for c in &p.children {
             feeds(out, f, p, c);
         }

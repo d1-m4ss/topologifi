@@ -35,7 +35,7 @@ pub struct Options {
     pub news: bool,
     /// The map grows downwards, for a screen that is wider than tall.
     pub down: bool,
-    /// The dashes stand still: the screen was asked for less motion.
+    /// The dots stand still: the screen was asked for less motion.
     pub still: bool,
 }
 

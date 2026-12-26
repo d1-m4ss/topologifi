@@ -134,6 +134,9 @@ pub fn tall(node: &Node) -> u32 {
     ICON + 22 + 16 * (text_rows(node) - 1)
 }
 
+/// Text beside a line going down starts this far from it, clear of the traffic.
+pub const BESIDE: u32 = 12;
+
 /// Lines of text along the link to a node.
 pub fn link_rows(node: &Node) -> u32 {
     (node.link.lines().count() + usize::from(!node.side.is_empty())) as u32
@@ -196,10 +199,10 @@ fn walk_down<'a>(node: &'a Node, left: u32, top: u32, bottom: &mut u32) -> (Plac
             child.feeds.push(Placed { node: feed, x: beside, y: top, children: Vec::new(), feeds: Vec::new() });
         }
     }
-    // The text beside the line of a child starts 8 px right of the line and must fit too.
+    // The text beside the line of a child starts right of the line and must fit too.
     let text = |c: &Placed| {
         let longest = c.node.link.lines().chain([c.node.side.as_str()]).map(|l| l.chars().count() as u32).max().unwrap_or(0);
-        if longest == 0 { 0 } else { (c.x + 8 + longest * LINK_CHARACTER).saturating_sub(left) }
+        if longest == 0 { 0 } else { (c.x + BESIDE + longest * LINK_CHARACTER).saturating_sub(left) }
     };
     let room = children.iter().map(text).max().unwrap_or(0);
     (Placed { node, x, y: top, children, feeds: Vec::new() }, width.max(beside + CELL / 2 - left).max(room))

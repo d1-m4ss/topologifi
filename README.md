@@ -3,6 +3,8 @@
 **A live network map for OpenWrt: internet → router → ports and Wi-Fi → every device, with internet traffic moving
 along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 
+![Traffic on the map: blue dots run from the internet to the devices, purple ones back; a busier line is wider and faster](docs/traffic.gif)
+
 [Русская версия](README.ru.md)
 
 [✨ Features](#-features) · [📸 Screenshots](#-screenshots) · [✅ Requirements](#-requirements) ·
@@ -17,7 +19,7 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 
 - Internet, router, LAN ports and Wi-Fi bands, and what hangs on each, drawn left to right, or 🆕 top to bottom for a wide screen
 - Drag, zoom, fold any branch, 🆕 full screen
-- Live internet traffic: moving lines and rates per device, port and uplink
+- Live internet traffic: 🆕 blue dots run down to the device and purple ones back up, more traffic makes the line wider and faster; rates per device, port and uplink
 - Infrastructure view: ports and radios with device counts, a port panel, link up/down history
 - Tailscale and WireGuard peers, Docker containers; 🆕 a VPN that carries all your traffic shows it
 
@@ -29,7 +31,7 @@ along the lines. A LuCI page for ARM64 (aarch64) and x86_64 routers.**
 - 🆕 A gigabit device linked at 100 Mbit/s or less is flagged: check the cable
 - 🆕 A configured backup WAN stands left of the router beside the main one; a dashed line marks the idle one, and "default route" says which one carries the traffic
 - 🆕 Save the map as PNG or SVG, without MAC addresses
-- 🆕 Moving dashes stand still when your system asks for less motion; an Animated / Paused toggle in the panel (shown only then) lets them move anyway
+- 🆕 Moving dots stand still when your system asks for less motion; an Animated / Paused toggle in the panel (shown only then) lets them move anyway
 - 🆕 Redesigned panel and toolbar: segmented controls, grouped filters, one-click "Clear filters", icon buttons with tooltips and light/dark colours that follow your theme
 - 🆕 Redrawn icons for ports, switches, the internet, Wi-Fi, VPN and containers, in the style of the device pictures
 - 🆕 Over 30 pictures to pick for a device (and guessed from its name) in an alphabetical list: TV box, light bulb, thermostat, robot vacuum, smart-home hub, access point, home appliance, refrigerator, smart lock, sensor, single-board computer, modern and classic desk phones, outdoor and indoor cameras, e-reader, printer and more
@@ -241,7 +243,8 @@ sh tools/vm-opkg.sh      # the same for the opkg feed on OpenWrt 24.10
 X86_64=1 sh tools/package.sh && sh tools/vm-test.sh x86_64
 ```
 
-Unit tests: `cargo test`. Screenshots use the invented network of `examples/demo.rs`.
+Unit tests: `cargo test`. Screenshots use the invented network of `examples/demo.rs`. `docs/traffic.gif` shows it too
+(`cargo run --example demo -- traffic radio-phy0-ap0`): a loop of 6 s, one screenshot every 0.05 s in a browser, joined with ffmpeg.
 
 **Releasing.** Set the version in `Cargo.toml`, commit, push a tag `v<version>`. CI tests, builds, creates the
 GitHub release and publishes the signed feeds to GitHub Pages. It needs, once: the secret `APK_SIGN_KEY` (an ECDSA

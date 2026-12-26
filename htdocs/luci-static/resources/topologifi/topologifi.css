@@ -4,13 +4,13 @@
    --tp-bg; the controls around it use the quieter surfaces below. */
 .tp-layout { display: flex; gap: 12px; align-items: flex-start; }
 .tp-page {
-	--tp-bg: #fff; --tp-traffic: #0891b2; --tp-warn: #b45309;
+	--tp-bg: #fff; --tp-pipe: #dbe9fd; --tp-down: #0284c7; --tp-up: #9333ea; --tp-warn: #b45309;
 	--tp-surface: #fff; --tp-raised: #fff; --tp-track: rgba(0, 0, 0, .06);
 	--tp-line: rgba(0, 0, 0, .1); --tp-fill: rgba(0, 0, 0, .04); --tp-fill-hover: rgba(0, 0, 0, .08);
 	--tp-muted: #6b7280; --tp-accent: #3b82f6;
 }
 .tp-page.tp-dark {
-	--tp-bg: #1d2026; --tp-traffic: #5ff4ff; --tp-warn: #fbbf24;
+	--tp-bg: #1d2026; --tp-pipe: #14284a; --tp-down: #5cc8fa; --tp-up: #b07cf5; --tp-warn: #fbbf24;
 	--tp-surface: #1e2024; --tp-raised: #34373e; --tp-track: rgba(0, 0, 0, .3);
 	--tp-line: rgba(255, 255, 255, .08); --tp-fill: rgba(255, 255, 255, .05); --tp-fill-hover: rgba(255, 255, 255, .1);
 	--tp-muted: #9ca3af;
@@ -188,8 +188,11 @@
 .tp-svg .tp-link { opacity: .75; }
 .tp-svg .tp-line { fill: none; stroke: #3b82f6; stroke-width: 1.5; opacity: .6; }
 .tp-svg .tp-spare { stroke-dasharray: 5 6; opacity: .4; }
-.tp-svg .tp-glow { fill: none; stroke: var(--tp-traffic); stroke-width: 8; stroke-linecap: round; opacity: .22; }
-.tp-svg .tp-flow { fill: none; stroke: var(--tp-traffic); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 4 12; }
+/* traffic: a pipe that hides the line, and dots in it: blue down, purple up; their size comes with the picture */
+.tp-svg .tp-flow { fill: none; stroke: var(--tp-pipe); }
+.tp-svg .tp-dots { fill: none; stroke-width: 1.9; stroke-linecap: round; }
+.tp-svg .tp-down { stroke: var(--tp-down); }
+.tp-svg .tp-up { stroke: var(--tp-up); }
 .tp-svg .tp-dim { opacity: .45; }
 .tp-svg .tp-fold { cursor: pointer; }
 .tp-svg .tp-fold circle { fill: #3b82f6; }

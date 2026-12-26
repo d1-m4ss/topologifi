@@ -13,6 +13,8 @@ const callKnown = rpc.declare({ object: 'topologifi', method: 'known', params: [
 const INTERVAL = 5000;
 /* traffic needs two readings: ask for the second one sooner */
 const SOON = 2200;
+/* the dots move 25 times a second, not at the full rate of the screen: a third of the work for the browser */
+const FRAME = 40;
 const KEY = 'luci-app-topologifi';
 const DEFAULTS = [ 'signal', 'vpn', 'new' ];
 const KINDS = [ 'computer', 'laptop', 'phone', 'iphone', 'tablet', 'reader', 'screen', 'server', 'camera', 'indoorcam', 'plug', 'speaker', 'watch', 'console', 'streamer', 'printer', 'router', 'switch', 'device', 'bulb', 'thermostat', 'vacuum', 'hub', 'ap', 'appliance', 'fridge', 'lock', 'sensor', 'board', 'deskphone', 'landline' ];
@@ -90,7 +92,7 @@ return view.extend({
 		this.infra = !!saved.infra;
 		this.down = !!saved.down;
 		this.moving = !!saved.moving;
-		/* asked for less motion: the dashes stand still (the picture is drawn without them) */
+		/* asked for less motion: the dots stand still (the picture is drawn without them) */
 		this.calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 		/* the layout stays, so the view keeps its place; Safari before 14 knows only addListener */
 		const calmer = () => {
@@ -176,7 +178,7 @@ return view.extend({
 		}, 'tp-chip');
 		this.mine.hidden = true;
 
-		/* only for a system that asks for less motion: the dashes may move all the same.
+		/* only for a system that asks for less motion: the dots may move all the same.
 		   The label tells the state, the icon what a press does. */
 		this.motion = button('', '', () => {
 			this.moving = !this.moving;
@@ -186,7 +188,7 @@ return view.extend({
 		}, 'tp-motion');
 		this.stir = () => {
 			const label = this.moving ? _('Animated') : _('Paused');
-			const title = this.moving ? _('The dashes move although the system asks for less motion') : _('The dashes stand still, as the system asks');
+			const title = this.moving ? _('The dots move although the system asks for less motion') : _('The dots stand still, as the system asks');
 			this.motion.replaceChildren(...(this.moving ? [ E('span', { 'class': 'tp-live' }) ] : []), icon(this.moving ? 'pause' : 'play'), E('span', {}, label));
 			this.motion.title = title;
 			this.motion.setAttribute('aria-pressed', this.moving);
@@ -315,6 +317,10 @@ return view.extend({
 			if (!document.hidden)
 				this.refresh();
 		});
+		setInterval(() => {
+			if (this.animated && !document.hidden)
+				this.canvas.firstElementChild.setCurrentTime(performance.now() / 1000);
+		}, FRAME);
 		requestAnimationFrame(() => this.refresh());
 		this.sheet = E('link', { 'rel': 'stylesheet', 'href': L.resource('topologifi/topologifi.css') });
 		this.page = E('div', { 'class': 'tp-page' }, [
@@ -421,6 +427,9 @@ return view.extend({
 		/* so does the label of a device that has no other name */
 		svg.querySelectorAll('text').forEach((t) =>
 			t.textContent = t.textContent.replace(/\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b/gi, _('unnamed device')));
+		/* the picture viewers of Linux desktops do not draw a dot of no length */
+		svg.querySelectorAll('[stroke-dasharray]').forEach((e) =>
+			e.setAttribute('stroke-dasharray', e.getAttribute('stroke-dasharray').replace(/(^| )0(?= )/g, '$1.01')));
 		for (const image of svg.querySelectorAll('image')) {
 			const blob = await fetch(image.getAttribute('href')).then((r) => r.ok ? r.blob() : null);
 			if (!blob) {
@@ -582,7 +591,9 @@ return view.extend({
 			this.y += (old.anchor_y - r.anchor_y) * this.k;
 		}
 		this.canvas.innerHTML = r.svg;
-		/* the new dashes carry on where the old ones were */
+		this.animated = r.svg.includes('<animate');
+		/* the new dots carry on where the old ones were; the timer moves them */
+		this.canvas.firstElementChild.pauseAnimations();
 		this.canvas.firstElementChild.setCurrentTime(performance.now() / 1000);
 		old ? this.apply() : this.fit(0.6);
 		this.matches = this.collect();

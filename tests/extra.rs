@@ -495,13 +495,13 @@ fn traffic_moves_by_itself() {
 }
 
 #[test]
-fn a_screen_that_wants_less_motion_gets_the_dashes_without_the_movement() {
+fn a_screen_that_wants_less_motion_gets_the_dots_without_the_movement() {
     let mut s = home();
     s.traffic = Some(Traffic { wan: Some((5_000_000, 0)), devices: HashMap::new() });
     let moving = render(&s, &show("traffic")).svg;
     let still = render(&s, &show("traffic,still")).svg;
     assert!(moving.contains("<animate"));
-    // The dashes stay, so that the way of the traffic is still to be seen.
+    // The dots stay, so that the way of the traffic is still to be seen.
     assert!(still.contains("class=\"tp-flow\"") && !still.contains("<animate"));
     assert!(rpc::options("{\"show\":\"traffic,still\"}").still);
 }
@@ -565,8 +565,9 @@ fn moving_lines_reach_every_column_of_a_grid() {
     assert!(far.x > radio.children[0].x);
     // The moving line runs up the rail, along the bus, down the spine and into the picture.
     let (spine, middle) = (far.x - topologifi::layout::COLUMN / 2 - 2, far.y + 26);
+    let tick = format!("Q{spine} {middle} {} {middle}H{}", spine + 14, far.x - 26 - 6);
     assert!(
-        svg.contains(&format!("Q{spine} {middle} {} {middle}H{}\"><animate", spine + 14, far.x - 26 - 6)),
+        path_data(&svg, "tp-flow").iter().any(|d| d.ends_with(&tick)),
         "the moving line does not end in the tick of the picture"
     );
     assert!(svg.contains(&format!("Q{spine} {} {spine} {}V", radio.children[0].y - 7, radio.children[0].y - 7 + 14)));
@@ -858,7 +859,7 @@ fn polylines(d: &str) -> Vec<Vec<Point>> {
                     p[0]
                 };
                 let line = paths.last_mut().unwrap();
-                line.extend((1..16).map(|i| sample(f64::from(i) / 16.0)));
+                line.extend((1..64).map(|i| sample(f64::from(i) / 64.0)));
                 line.push(end);
                 at = end;
                 continue;
@@ -937,6 +938,51 @@ fn grid_lines_are_one_connected_tree_going_right() {
             assert_eq!(lines.len(), 1, "a moving line is one piece: {d}");
             for p in &lines[0] {
                 assert!(flat.iter().any(|l| distance(*p, l) < 1.0), "{count} devices, {words:?}: the moving line leaves the lines at {p:?}: {d}");
+            }
+        }
+    }
+}
+
+/// All the turns of a line together, left and right, in radians.
+fn turning(points: &[Point]) -> f64 {
+    let ways: Vec<Point> = points.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1)).filter(|w| w.0.hypot(w.1) > 0.01).collect();
+    ways.windows(2).map(|w| (w[0].0 * w[1].1 - w[0].1 * w[1].0).atan2(w[0].0 * w[1].0 + w[0].1 * w[1].1).abs()).sum()
+}
+
+/// The lanes of the dots stay in the pipe all the way, whichever way the tree grows, and
+/// never turn back on themselves.
+#[test]
+fn the_lanes_of_dots_follow_their_line() {
+    for words in ["traffic", "traffic,down"] {
+        let mut s = home();
+        let mut devices = HashMap::from([(ip("192.168.1.20"), (4_000_000, 50_000))]);
+        for i in 30..60 {
+            s.fdb.push(FdbEntry { mac: mac(i), port: "phy1-ap0".into(), bridge: "br-lan".into() });
+            s.neighbours.push(Neighbour { mac: mac(i), address: ip(&format!("192.168.1.{i}")), device: "br-lan".into(), fresh: true });
+            devices.insert(ip(&format!("192.168.1.{i}")), (5_000, 9_000));
+        }
+        s.traffic = Some(Traffic { wan: Some((5_000_000, 100_000)), devices });
+        let svg = render(&s, &show(words)).svg;
+        let pipes: Vec<&str> = svg.split("<path class=\"tp-flow\" ").skip(1).collect();
+        assert!(pipes.len() > 30);
+        for pipe in pipes {
+            let quoted: Vec<&str> = pipe.split('"').collect();
+            let (line, width) = (quoted[1], quoted[3].parse::<f64>().unwrap());
+            let whole = polylines(line).remove(0);
+            for lane in pipe.split("<path id=\"tp-").skip(1).map(|p| p.split('"').nth(2).unwrap()) {
+                let points = polylines(lane).remove(0);
+                for p in &points {
+                    let away = distance(*p, &whole);
+                    // The corner of a right angle, where the rail begins, is farther out; so is the pipe.
+                    let corner = whole.windows(3).any(|w| (w[0].0 == w[1].0 && w[1].1 == w[2].1 || w[0].1 == w[1].1 && w[1].0 == w[2].0) && (p.0 - w[1].0).hypot(p.1 - w[1].1) < width);
+                    assert!(away < width / 2.0 - 0.9 || corner, "{words}: {away} from the line at {p:?}\n{line}\n{lane}");
+                }
+                for w in points.windows(3) {
+                    let (a, b) = ((w[1].0 - w[0].0, w[1].1 - w[0].1), (w[2].0 - w[1].0, w[2].1 - w[1].1));
+                    assert!(a.0 * b.0 + a.1 * b.1 > -0.5, "{words}: turns back at {:?}\n{line}\n{lane}", w[1]);
+                }
+                // A smooth loop has no sharp corner, but it turns more than the line does.
+                assert!(turning(&points) < turning(&whole) + 0.2, "{words}: a loop\n{line}\n{lane}");
             }
         }
     }

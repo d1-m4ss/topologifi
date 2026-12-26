@@ -1,5 +1,5 @@
 //! An invented home network, for screenshots: prints the answer of `render` for
-//! the given view, e.g. `cargo run --example demo -- signal,traffic,vpn`.
+//! the given view and folded branches, e.g. `cargo run --example demo -- signal,traffic,vpn radio-phy0-ap0`.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -20,7 +20,8 @@ type Device = (u8, &'static str, &'static str, &'static str, Option<i8>, u64, u6
 
 fn main() {
     let show = std::env::args().nth(1).unwrap_or_default();
-    let options = rpc::options(&format!("{{\"show\":\"{show}\"}}"));
+    let fold = std::env::args().nth(2).unwrap_or_default();
+    let options = rpc::options(&format!("{{\"show\":\"{show}\",\"fold\":\"{fold}\"}}"));
 
     let link = |name: &str, n: u8, master: Option<&str>, up: bool, speed: Option<u32>| Link {
         name: name.into(),

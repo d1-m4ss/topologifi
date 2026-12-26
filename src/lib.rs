@@ -6,6 +6,7 @@ pub mod classify;
 pub mod collect;
 pub mod dns;
 pub mod ethtool;
+pub mod flow;
 pub mod json;
 pub mod layout;
 pub mod model;
